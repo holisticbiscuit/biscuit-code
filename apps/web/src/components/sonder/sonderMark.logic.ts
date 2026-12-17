@@ -14,31 +14,34 @@ export type SonderMarkInput = {
   contextPercent: number | null;
 };
 
-export type SonderSquare = { x: number; y: number; size: number };
+export type BiscuitHole = { cx: number; cy: number; r: number };
 export type SonderCut = "master" | "small";
 
 export const SONDER_WARN_PERCENT = 80;
-export const SONDER_DIAMOND_HALF_DIAGONAL: Record<SonderCut, number> = {
-  master: 13.258,
-  small: 21.457,
+
+// The logo's eight docking holes, in >_ order (assets/prod/logo.svg, index.html boot mark).
+const LOGO_HOLES = [
+  [27, 33],
+  [35, 41],
+  [43, 49],
+  [35, 57],
+  [27, 65],
+  [54, 65],
+  [63, 65],
+  [72, 65],
+] as const;
+
+// At 12-14 px the logo's holes are under a pixel, so the small cut spreads and enlarges them.
+const HOLES: Record<SonderCut, readonly BiscuitHole[]> = {
+  master: LOGO_HOLES.map(([cx, cy]) => ({ cx, cy, r: 3.8 })),
+  small: LOGO_HOLES.map(([cx, cy]) => ({
+    cx: 49.5 + (cx - 49.5) * 1.2,
+    cy: 49 + (cy - 49) * 1.2,
+    r: 4.8,
+  })),
 };
 
-const GRID: Record<SonderCut, { offsets: readonly number[]; size: number }> = {
-  master: { offsets: [10, 42.5, 75], size: 15 },
-  small: { offsets: [10, 43.103, 76.207], size: 13.793 },
-};
-
-// Row-major, skipping the centre: TL, TC, TR, ML, MR, BL, BC, BR.
-const squaresFor = (cut: SonderCut): readonly SonderSquare[] => {
-  const { offsets, size } = GRID[cut];
-  return offsets.flatMap((y, row) =>
-    offsets.flatMap((x, col) => (row === 1 && col === 1 ? [] : [{ x, y, size }])),
-  );
-};
-
-const SQUARES = { master: squaresFor("master"), small: squaresFor("small") };
-
-export const sonderSquares = (cut: SonderCut): readonly SonderSquare[] => SQUARES[cut];
+export const biscuitHoles = (cut: SonderCut): readonly BiscuitHole[] => HOLES[cut];
 
 const litSquares = (done: number, total: number) =>
   total > 0 ? Math.round((8 * done) / total) : 0;

@@ -1,12 +1,18 @@
 import { useId } from "react";
 
 import { cn } from "~/lib/utils";
-import {
-  SONDER_DIAMOND_HALF_DIAGONAL,
-  sonderSquares,
-  type SonderMarkState,
-} from "./sonderMark.logic";
+import { BISCUIT_PATH } from "../T3Wordmark";
+import { biscuitHoles, type SonderMarkState } from "./sonderMark.logic";
 
+// The biscuit spans y 8..92 in BISCUIT_PATH's 100-unit box.
+const BISCUIT_TOP = 8;
+const BISCUIT_HEIGHT = 84;
+
+/**
+ * The agent-state mark, drawn as the biscuit like the boot screen: lit holes are plan progress,
+ * pulsing holes mean working, and the biscuit fills from the bottom with context and lights fully
+ * when the thread needs you.
+ */
 export function SonderMark({
   state,
   size,
@@ -16,13 +22,12 @@ export function SonderMark({
   size: number;
   className?: string;
 }) {
+  const maskId = useId();
   const clipId = useId();
   const litCount = Math.min(8, Math.max(0, state.lit));
-  const cut = size <= 32 ? "small" : "master";
-  const half = SONDER_DIAMOND_HALF_DIAGONAL[cut];
-  const diamondPath = `M50 ${50 - half} L${50 + half} 50 L50 ${50 + half} L${50 - half} 50 Z`;
+  const holes = biscuitHoles(size <= 32 ? "small" : "master");
   const fill = state.diamond === "on" ? 1 : state.diamondFill;
-  const fillTop = 50 + half - 2 * half * fill;
+  const fillTop = BISCUIT_TOP + BISCUIT_HEIGHT * (1 - fill);
 
   return (
     <svg
@@ -36,19 +41,38 @@ export function SonderMark({
       data-diamond={state.diamond}
       data-pulse={state.pulse ? "true" : "false"}
     >
-      {sonderSquares(cut).map((square, index) => {
+      <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+        {/* oxlint-disable-next-line shadcn/no-raw-colors -- mask luminance: white keeps, black cuts */}
+        <rect width="100" height="100" fill="#fff" />
+        {holes.map((hole) => (
+          // oxlint-disable-next-line shadcn/no-raw-colors -- mask luminance: black cuts the holes
+          <circle key={`${hole.cx}-${hole.cy}`} cx={hole.cx} cy={hole.cy} r={hole.r} fill="#000" />
+        ))}
+      </mask>
+      <g
+        mask={`url(#${maskId})`}
+        className={state.diamond === "warn" ? "text-warning-foreground" : undefined}
+      >
+        <path d={BISCUIT_PATH} className="fill-current opacity-25" />
+        <clipPath id={clipId}>
+          <rect x="0" y={fillTop} width="100" height="100" />
+        </clipPath>
+        {fill > 0 ? (
+          <path d={BISCUIT_PATH} className="fill-current" clipPath={`url(#${clipId})`} />
+        ) : null}
+      </g>
+      {holes.map((hole, index) => {
         const lit = index < litCount;
         const animated = state.pulse && (lit || litCount === 0);
         return (
-          <rect
-            key={`${square.x}-${square.y}`}
-            x={square.x}
-            y={square.y}
-            width={square.size}
-            height={square.size}
+          <circle
+            key={`${hole.cx}-${hole.cy}`}
+            cx={hole.cx}
+            cy={hole.cy}
+            r={hole.r}
             className={cn(
               "fill-current",
-              !lit && "opacity-20",
+              !lit && "opacity-0",
               animated && "motion-safe:animate-status-pulse",
             )}
             style={animated ? { animationDelay: `${index * 120}ms` } : undefined}
@@ -56,15 +80,6 @@ export function SonderMark({
           />
         );
       })}
-      <g className={state.diamond === "warn" ? "text-warning-foreground" : undefined}>
-        <path d={diamondPath} className="fill-current opacity-20" />
-        <clipPath id={clipId}>
-          <rect x="0" y={fillTop} width="100" height="100" />
-        </clipPath>
-        {fill > 0 ? (
-          <path d={diamondPath} className="fill-current" clipPath={`url(#${clipId})`} />
-        ) : null}
-      </g>
     </svg>
   );
 }

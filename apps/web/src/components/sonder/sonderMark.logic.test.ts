@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveSonderMarkState, shellMarkState, sonderSquares } from "./sonderMark.logic";
+import { biscuitHoles, deriveSonderMarkState, shellMarkState } from "./sonderMark.logic";
 
 const base = { planSteps: null, working: false, needsUser: false, contextPercent: null };
 const steps = (done: number, total: number) =>
@@ -41,12 +41,22 @@ describe("deriveSonderMarkState", () => {
   });
 });
 
-describe("sonderSquares", () => {
-  it("returns 8 squares in row-major order for each cut", () => {
-    expect(sonderSquares("master")).toHaveLength(8);
-    expect(sonderSquares("master")[1]).toEqual({ x: 42.5, y: 10, size: 15 });
-    expect(sonderSquares("small")[7]).toEqual({ x: 76.207, y: 76.207, size: 13.793 });
-  });
+describe("biscuitHoles", () => {
+  it.each(["master", "small"] as const)(
+    "keeps the %s cut's 8 holes apart and inside the biscuit",
+    (cut) => {
+      const holes = biscuitHoles(cut);
+      expect(holes).toHaveLength(8);
+      for (const [i, hole] of holes.entries()) {
+        expect(Math.hypot(hole.cx - 50, hole.cy - 50) + hole.r).toBeLessThan(40);
+        for (const other of holes.slice(i + 1)) {
+          expect(Math.hypot(hole.cx - other.cx, hole.cy - other.cy)).toBeGreaterThan(
+            hole.r + other.r,
+          );
+        }
+      }
+    },
+  );
 });
 
 describe("shellMarkState", () => {
