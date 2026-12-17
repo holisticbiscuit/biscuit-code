@@ -15,6 +15,7 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
+import { ComposerBanner } from "./ComposerBanner";
 
 const LEVELS = PonytailLevel.literals;
 
@@ -67,26 +68,29 @@ export function PonytailBand(props: {
 
   if (!open) {
     return (
-      <div
-        data-ponytail-band
-        className="flex items-center gap-3 px-2 pb-1 text-xs text-muted-foreground tabular-nums"
-      >
-        <Button
-          variant="ghost"
-          size="micro"
-          aria-label={gt`Open the ponytail band`}
-          onClick={() => setOpen(true)}
-        >
-          {dot}
-          <span className="text-foreground">{band.level}</span>
-        </Button>
-        <span className="text-foreground">{usd(band.costUsd)}</span>
-        {band.lastTurnCostUsd !== null ? (
-          <span>{gt`last ${{ cost: usd(band.lastTurnCostUsd) }}`}</span>
-        ) : null}
-        <span>{elapsed(band.agentMs)}</span>
-        {reuse !== null ? <span className="text-foreground">{gt`${{ reuse }} reuse`}</span> : null}
-      </div>
+      <ComposerBanner.Attachment>
+        <ComposerBanner.Root data-ponytail-band className="px-2">
+          <div className="flex items-center gap-3 text-muted-foreground tabular-nums">
+            <Button
+              variant="ghost"
+              size="micro"
+              aria-label={gt`Open the ponytail band`}
+              onClick={() => setOpen(true)}
+            >
+              {dot}
+              <span className="text-foreground">{band.level}</span>
+            </Button>
+            <span className="text-foreground">{usd(band.costUsd)}</span>
+            {band.lastTurnCostUsd !== null ? (
+              <span>{gt`last ${{ cost: usd(band.lastTurnCostUsd) }}`}</span>
+            ) : null}
+            <span>{elapsed(band.agentMs)}</span>
+            {reuse !== null ? (
+              <span className="text-foreground">{gt`${{ reuse }} reuse`}</span>
+            ) : null}
+          </div>
+        </ComposerBanner.Root>
+      </ComposerBanner.Attachment>
     );
   }
 
@@ -119,36 +123,37 @@ export function PonytailBand(props: {
     },
   ];
   return (
-    <div
-      data-ponytail-band
-      className="@container mb-1.5 flex flex-col gap-2 rounded-lg border bg-card px-2 py-1.5 text-xs tabular-nums"
-    >
-      <div className="flex items-center gap-1">
-        {LEVELS.map((level) => (
-          <Button
-            key={level}
-            variant={level === band.level ? "secondary" : "ghost"}
-            size="micro"
-            aria-pressed={level === band.level}
-            onClick={() => props.onLevel(level)}
-          >
-            {level}
-          </Button>
-        ))}
-        <span className="flex-1" />
-        <Button variant="ghost" size="micro" onClick={() => setOpen(false)}>
-          {gt`Compact`}
-        </Button>
-      </div>
-      <div className="grid grid-cols-2 gap-2 border-t pt-1.5 @lg:grid-cols-4">
-        {columns.map((column) => (
-          <div key={column.label} className="min-w-0">
-            <div className="text-muted-foreground">{column.label}</div>
-            <div className="font-medium">{column.value}</div>
-            <div className="truncate text-muted-foreground">{column.sub}</div>
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root data-ponytail-band className="px-2">
+        <div className="flex flex-col gap-2 tabular-nums">
+          <div className="flex items-center gap-1">
+            {LEVELS.map((level) => (
+              <Button
+                key={level}
+                variant={level === band.level ? "secondary" : "ghost"}
+                size="micro"
+                aria-pressed={level === band.level}
+                onClick={() => props.onLevel(level)}
+              >
+                {level}
+              </Button>
+            ))}
+            <span className="flex-1" />
+            <Button variant="ghost" size="micro" onClick={() => setOpen(false)}>
+              {gt`Compact`}
+            </Button>
           </div>
-        ))}
-      </div>
-    </div>
+          <div className="grid grid-cols-2 gap-2 border-t pt-1.5 @lg:grid-cols-4">
+            {columns.map((column) => (
+              <div key={column.label} className="min-w-0">
+                <div className="text-muted-foreground">{column.label}</div>
+                <div className="font-medium">{column.value}</div>
+                <div className="truncate text-muted-foreground">{column.sub}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
   );
 }
