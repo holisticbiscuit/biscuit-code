@@ -23,6 +23,23 @@ export function nextVersion(current: string, titles: ReadonlyArray<string>): str
     : `${major}.${minor}.${patch + 1}`;
 }
 
+/**
+ * One title per first-parent commit. A GitHub merge commit's subject is "Merge pull request #N from …";
+ * its body starts with the PR title, which is what the notes and the version bump need.
+ */
+export function releaseTitles(log: string): Array<string> {
+  return log
+    .split("\x1e")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [subject = "", body = ""] = entry.split("\x1f");
+      const pr = /^Merge pull request #(\d+)/.exec(subject);
+      const prTitle = body.trim().split("\n")[0]?.trim();
+      return pr && prTitle ? `${prTitle} (#${pr[1]})` : subject.trim();
+    });
+}
+
 // electron-updater only recognises prerelease tags that are valid semver, which `biscuit-v…` is not,
 // so a beta's tag is a plain `v<version>`. Stable `biscuit-v*` tags (and lastTag) never match it.
 export const betaTag = (version: string) => `v${version}`;
@@ -74,9 +91,7 @@ function main() {
 
   const tag = lastTag();
   const titles = tag
-    ? run("git", ["log", "--first-parent", `${tag}..HEAD`, "--format=%s"])
-        .split("\n")
-        .filter(Boolean)
+    ? releaseTitles(run("git", ["log", "--first-parent", `${tag}..HEAD`, "--format=%s%x1f%b%x1e"]))
     : [];
   const next = tag ? nextVersion(tag.slice(TAG_PREFIX.length), titles) : FIRST_VERSION;
   if (next === null) {
