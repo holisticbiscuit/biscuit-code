@@ -119,9 +119,9 @@ apps/desktop/src/window/DesktopDragGhost.test.ts
 apps/desktop/src/ipc/methods/dragGhost.ts
 ```
 
-## Mission control, mini window and tray
+## Mission control and tray
 
-Why: one page for every running agent with quick answers to approvals and questions, an always-on-top mini window, a tray icon that shows how many agents run, and session templates.
+Why: one page for every running agent with quick answers to approvals and questions, a tray icon that shows how many agents run (a left click shows the app), and session templates.
 
 ```
 apps/web/src/components/mission/**
