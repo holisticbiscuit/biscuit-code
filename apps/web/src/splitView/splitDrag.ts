@@ -56,6 +56,8 @@ export interface SplitDropDeps {
    * window under the pointer, or in a window of its own there.
    */
   onNewWindow?: (at: ScreenPoint, zone: PopoutDropZone | null) => void;
+  /** Shown beside the cursor while the drag is outside the window. */
+  dragLabel?: string;
 }
 
 export function resolveDropSide(
@@ -140,7 +142,23 @@ function resolveZone(point: { x: number; y: number }, item: SplitDragItem) {
   return { paneId, rect, side, at: { paneId, side } } as const;
 }
 
-export function moveSplitDrag(point: { x: number; y: number }, item: SplitDragItem): boolean {
+let ghostLabel: string | null = null;
+
+/** The desktop host draws the drag chip beside the cursor outside the window, where the page cannot. */
+function syncDragGhost(label: string | null) {
+  if (label === ghostLabel) return;
+  ghostLabel = label;
+  void window.desktopBridge?.setDragGhost?.({ label }).catch(() => undefined);
+}
+
+/** `label` names the dragged item in the chip shown once the pointer leaves the window. */
+export function moveSplitDrag(
+  point: { x: number; y: number },
+  item: SplitDragItem,
+  label?: string,
+): boolean {
+  const outsideWindow = threadPopoutsSupported && screenPointOutsideWindow(point) !== null;
+  syncDragGhost(label !== undefined && outsideWindow ? label : null);
   const zone = resolveZone(point, item);
   if (!zone) return previewPopoutDrop(point, item);
   previewStore.set({
@@ -252,6 +270,7 @@ export function screenPointOutsideWindow(point: { x: number; y: number }): Scree
 }
 
 export function endSplitDrag() {
+  syncDragGhost(null);
   previewStore.set(null);
   newChipStore.set(null);
 }
@@ -318,7 +337,7 @@ export function useSplitNewDrag(deps: SplitDropDeps): {
       if (!dragging && Math.hypot(point.x - startX, point.y - startY) < DRAG_THRESHOLD_PX) return;
       dragging = true;
       newChipStore.set(point);
-      moveSplitDrag(point, item);
+      moveSplitDrag(point, item, deps.dragLabel);
     };
     const onUp = (up: PointerEvent) => {
       const wasDragging = dragging;

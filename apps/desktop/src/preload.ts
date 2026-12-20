@@ -132,6 +132,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   setTrayImage: (payload) => ipcRenderer.invoke(IpcChannels.SET_TRAY_IMAGE_CHANNEL, payload),
+  setDragGhost: (payload) => ipcRenderer.invoke(IpcChannels.SET_DRAG_GHOST_CHANNEL, payload),
   onNotificationBadgeClear: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);

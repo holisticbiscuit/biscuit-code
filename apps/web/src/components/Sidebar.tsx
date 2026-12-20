@@ -2191,8 +2191,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       gt`Thread`;
     moveThreadContextDragGhost(point, { title, count: threads.length });
     const [only] = threads;
-    if (threads.length === 1 && only) moveSplitDrag(point, { kind: "thread", threadRef: only });
-    else endSplitDrag();
+    if (threads.length === 1 && only) {
+      moveSplitDrag(point, { kind: "thread", threadRef: only }, title);
+    } else endSplitDrag();
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
@@ -3842,6 +3843,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const newSessionSplitDrag = useSplitNewDrag({
     onNew: () => createSplitNewThread(),
     navigate: navigateSplitTarget,
+    dragLabel: gt`New session`,
     ...(threadPopoutsSupported
       ? {
           onNewWindow: (at: ScreenPoint, zone: PopoutDropZone | null) =>
