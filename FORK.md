@@ -437,3 +437,15 @@ apps/server/src/provider/Drivers/ClaudeDriver.ts
 apps/server/src/provider/ProviderInstanceRegistry.ts
 apps/server/src/provider/ProviderInstanceRegistry.test.ts
 ```
+
+## Local models
+
+Why: a Claude instance with a llama.cpp `llama-server` path runs the `.gguf` models it finds in its model folders, in its own tab of the model picker. A proxy starts the server at each model's context size when a message is sent, and stops it when idle.
+
+```
+apps/server/src/provider/localModels/**
+apps/server/src/provider/Drivers/ClaudeDriver.ts
+apps/server/src/provider/ProviderInstanceRegistry.test.ts
+packages/contracts/src/settings.ts
+docs/user/providers-claude.md
+```

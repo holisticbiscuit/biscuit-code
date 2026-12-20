@@ -71,3 +71,19 @@ Create a separate Claude instance with its own config directory (e.g. `~/.claude
 | `ANTHROPIC_API_KEY`    | Explicitly empty                         |
 
 Add unlisted OpenRouter models via **Add custom model** in the instance settings. See the [OpenRouter Claude Code guide](https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration) or [Claude Code Router](https://github.com/musistudio/claude-code-router) for local router setup.
+
+## Local models (llama.cpp)
+
+Run `.gguf` models on your own GPU through Claude Code. You need a recent llama.cpp `llama-server` (for example a release zip from [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp/releases)) that supports your model's architecture.
+
+1. In **Settings → Providers**, add a Claude instance. An id such as `local` gives a **Local** tab in the model picker.
+2. Set **Local model server** to the path of `llama-server`. Set **Local model folders** to the folders that hold your `.gguf` files, one per line.
+3. Refresh provider status. The tab lists each model found. A model trained for more than 256K tokens is listed twice: a 256K entry and an entry at its full trained context, for example `· 1M`.
+
+How it runs:
+
+- The instance has its own Claude config directory. If **CLAUDE_CONFIG_DIR path** is empty it uses `userdata/claude-local/<instance id>`, so your Anthropic sign-in is never used or changed.
+- When you send a message, T3 Code starts `llama-server` with the model's context size: `-np 1 -fa on -ctk q8_0 -ctv q8_0 --fit on --jinja`. Loading takes a few seconds. Picking the other size of the same model restarts the server. A size switch is refused while another thread's reply from the same instance is still running.
+- The server stops after **Stop local server after idle minutes** (15 by default) and when T3 Code quits. Its output goes to `userdata/logs/local-model-<instance id>.log`.
+- The context meter uses the model's real context size. Auto-compaction follows it, capped at 1,000,000 tokens.
+- Larger context sizes need more memory. When the model and its context don't fit in VRAM, `--fit on` moves part of the model to system RAM, and replies get much slower.
