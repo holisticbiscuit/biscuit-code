@@ -56,6 +56,10 @@ describe("ggufScan", () => {
       fakeGguf("Split", 8192),
     );
     await NodeFSP.writeFile(NodePath.join(root, "mmproj-big.gguf"), fakeGguf("Proj", 8192));
+    await NodeFSP.writeFile(
+      NodePath.join(root, "split-00001-of-00003.gguf"),
+      fakeGguf("Split", 8192),
+    );
     await NodeFSP.writeFile(NodePath.join(root, "broken.gguf"), Buffer.from("nope"));
   });
   afterAll(() => NodeFSP.rm(root, { recursive: true, force: true }));
@@ -73,6 +77,7 @@ describe("ggufScan", () => {
       { slug: "big-model-256k", name: "Big Model · 256K", contextWindow: 262144 },
       { slug: "big-model-1m", name: "Big Model · 1M", contextWindow: 1048576 },
       { slug: "small-32k", name: "Small · 32K", contextWindow: 32768 },
+      { slug: "split-00001-of-00003-8k", name: "Split · 8K", contextWindow: 8192 },
     ]);
     expect(models[0]?.path).toBe(NodePath.join(root, "Big-Model.gguf"));
   });

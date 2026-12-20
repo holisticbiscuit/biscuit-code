@@ -107,6 +107,8 @@ describe("startLocalModelProxy", () => {
   it("reports a server that dies while loading with its log tail", async () => {
     const failed = await post({ model: "bad-256k" });
     expect(failed.status).toBe(502);
+    // Claude Code would otherwise retry and reload the model several times.
+    expect(failed.headers.get("x-should-retry")).toBe("false");
     expect(JSON.stringify(await failed.json())).toContain("model failed to load");
   });
 

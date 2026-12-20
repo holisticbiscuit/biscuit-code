@@ -178,7 +178,7 @@ function localModelEntries(path: string, info: GgufInfo): LocalModel[] {
 const isLoadableModelFile = (fileName: string) =>
   /\.gguf$/i.test(fileName) &&
   !/^mmproj/i.test(fileName) &&
-  !/-0*([2-9]|\d{2,})-of-\d+\.gguf$/i.test(fileName);
+  Number(/-(\d+)-of-\d+\.gguf$/i.exec(fileName)?.[1] ?? 1) <= 1;
 
 async function listModelFiles(folder: string, depth: number): Promise<string[]> {
   const entries = await NodeFSP.readdir(folder, { withFileTypes: true }).catch(() => []);

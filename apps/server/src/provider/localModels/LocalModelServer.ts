@@ -62,8 +62,17 @@ class ProxyError extends Error {
   }
 }
 
-function anthropicError(response: NodeHttp.ServerResponse, status: number, message: string) {
-  response.writeHead(status, { "content-type": "application/json" });
+function anthropicError(
+  response: NodeHttp.ServerResponse,
+  status: number,
+  message: string,
+  retry = false,
+) {
+  // Claude Code retries 409 and 5xx; a retry would reload the model or hit the same refusal.
+  response.writeHead(status, {
+    "content-type": "application/json",
+    ...(retry ? {} : { "x-should-retry": "false" }),
+  });
   response.end(
     JSON.stringify({
       type: "error",
@@ -142,16 +151,24 @@ function killOrphan(pidFile: string, binaryPath: string, platform: NodeJS.Platfo
     killTree(pid, platform);
 }
 
+// Proxies alive in this process, by PID file. A replacement instance starts before the old one
+// drains, and must not kill the server the old one still uses.
+const liveProxies = new Map<string, number>();
+
 export async function startLocalModelProxy(
   options: LocalModelProxyOptions,
 ): Promise<LocalModelProxy> {
   const pidFile = `${options.logFile}.pid`;
   await NodeFSP.mkdir(NodePath.dirname(options.logFile), { recursive: true });
-  killOrphan(pidFile, options.binaryPath, options.platform);
+  if (!liveProxies.has(pidFile)) killOrphan(pidFile, options.binaryPath, options.platform);
+  liveProxies.set(pidFile, (liveProxies.get(pidFile) ?? 0) + 1);
 
   let running: RunningServer | null = null;
   let child: NodeChildProcess.ChildProcess | null = null;
   let inFlight = 0;
+  // Only requests for a listed model can hold the loaded size; background calls go along with it.
+  let modelInFlight = 0;
+  let closed = false;
   let lastActivity = Date.now();
   let queue: Promise<unknown> = Promise.resolve();
   // Starts and restarts run one at a time; a request waits for the one before it to finish.
@@ -163,9 +180,10 @@ export async function startLocalModelProxy(
 
   const stopServer = () => {
     if (child?.pid !== undefined) killTree(child.pid, options.platform);
+    const owned = child !== null;
     child = null;
     running = null;
-    NodeFS.rmSync(pidFile, { force: true });
+    if (owned) NodeFS.rmSync(pidFile, { force: true });
   };
 
   const startServer = async (target: ServerTarget) => {
@@ -231,7 +249,8 @@ export async function startLocalModelProxy(
         running = { ...target, external: true };
       }
       // The caller's own request is already counted in `inFlight`.
-      const plan = planServer(running, target, inFlight - 1);
+      if (closed) throw new ProxyError(503, "The local model server is shutting down.");
+      const plan = planServer(running, target, modelInFlight - 1);
       if (plan === "busy") {
         throw new ProxyError(
           409,
@@ -262,11 +281,18 @@ export async function startLocalModelProxy(
           response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
           upstreamResponse.pipe(response);
           upstreamResponse.on("end", resolve);
-          upstreamResponse.on("error", () => resolve());
+          // A server that dies mid-stream must end the client's stream too, or it waits for its timeout.
+          const abort = () => {
+            response.destroy();
+            resolve();
+          };
+          upstreamResponse.on("error", abort);
+          upstreamResponse.on("aborted", abort);
         },
       );
       upstream.on("error", (error) => {
-        if (!response.headersSent) anthropicError(response, 502, error.message);
+        if (running?.external) running = null;
+        if (!response.headersSent) anthropicError(response, 502, error.message, true);
         else response.destroy();
         resolve();
       });
@@ -299,6 +325,7 @@ export async function startLocalModelProxy(
     const model =
       slug === null ? undefined : (await options.listModels()).find((entry) => entry.slug === slug);
     inFlight++;
+    if (model) modelInFlight++;
     try {
       if (model) await ensure(model);
       // Background calls name other models; they go to whatever is loaded.
@@ -313,6 +340,7 @@ export async function startLocalModelProxy(
       await forward(request, response, body);
     } finally {
       inFlight--;
+      if (model) modelInFlight--;
       lastActivity = Date.now();
     }
   };
@@ -349,8 +377,14 @@ export async function startLocalModelProxy(
     url: `http://127.0.0.1:${proxyPort}`,
     inFlight: () => inFlight,
     close: async () => {
+      closed = true;
       if (idleTimer) clearInterval(idleTimer);
+      // Let a start in progress finish, so the server it spawned is the one stopped here.
+      await queue;
       stopServer();
+      const owners = (liveProxies.get(pidFile) ?? 1) - 1;
+      if (owners > 0) liveProxies.set(pidFile, owners);
+      else liveProxies.delete(pidFile);
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
