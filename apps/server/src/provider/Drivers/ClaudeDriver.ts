@@ -74,6 +74,7 @@ import {
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+import { makeClaudeLocalModels } from "../localModels/ClaudeLocalModels.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
@@ -112,10 +113,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     instanceId,
     displayName,
     accentColor,
-    environment,
+    environment: instanceEnvironment,
     enabled,
     usageAccess = Effect.succeed(false),
-    config,
+    config: instanceConfig,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -123,14 +124,33 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const host = yield* ProviderHost.ProviderHost;
     // The server cwd is $HOME in packaged desktop builds, and `claude`
     // wrappers that scope themselves to their cwd refuse to run there.
-    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const { stateDir, logsDir } = yield* ServerConfig.ServerConfig;
     const httpClient = yield* HttpClient.HttpClient;
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const catalogService = yield* ModelCatalog.ModelCatalog;
-    const modelCatalog = catalogService
-      .current(DRIVER_KIND)
-      .pipe(Effect.map(resolveClaudeModelCatalog));
+    const homeDirectory = yield* HostProcess.HomeDirectory;
+    // With a local server the instance runs scanned .gguf models through a proxy, in its own home.
+    const local = yield* makeClaudeLocalModels({
+      instanceId,
+      config: instanceConfig,
+      stateDir,
+      logsDir,
+      homeDirectory,
+      platform: yield* HostProcess.Platform,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    const config: ClaudeSettings = local
+      ? { ...instanceConfig, homePath: local.homePath }
+      : instanceConfig;
+    const environment = local
+      ? [...local.environment, ...(instanceEnvironment ?? [])]
+      : instanceEnvironment;
+    const modelCatalog = local
+      ? local.catalog
+      : catalogService.current(DRIVER_KIND).pipe(Effect.map(resolveClaudeModelCatalog));
     const processEnv = yield* mergeClaudeProcessEnvironment(
       { ...config, enabled },
       environment,
@@ -140,7 +160,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       driverKind: DRIVER_KIND,
       instanceId,
     });
-    const homeDirectory = yield* HostProcess.HomeDirectory;
     const effectiveConfig = {
       ...config,
       enabled,
@@ -331,6 +350,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               ? Cache.invalidateAll(capabilitiesProbeCache)
               : Effect.void,
           ),
+          // Local models are the whole list, so an endpoint that reports no extra models is complete.
+          Effect.map((provider) => {
+            if (!local) return provider;
+            const { modelsIncomplete: _complete, ...complete } = provider;
+            return complete;
+          }),
           Effect.map(stampIdentity),
         ),
       ),

@@ -115,6 +115,10 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   launchArgs: "",
   autoCompactWindow: "",
   idleCompaction: "default",
+  localServerPath: "",
+  localModelFolders: "",
+  localServerPort: "",
+  localIdleMinutes: "",
   ...overrides,
 });
 
