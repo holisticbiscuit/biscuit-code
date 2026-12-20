@@ -282,9 +282,9 @@ packages/shared/src/usageLimits.ts
 packages/shared/src/usageLimits.test.ts
 ```
 
-## Sonder mark and theme
+## Agent-state mark and theme
 
-Why: the Sonder mark (eight squares and a diamond) shows agent state on thread rows, sub-agents, loading screens and the tray, with a black and white Sonder theme as the default and Ricey, the session mascot.
+Why: the agent-state mark (the biscuit: its eight holes light with plan progress and pulse while working, and it fills with context and lights fully when a thread needs you) shows agent state on thread rows, sub-agents, loading screens and the tray, with a black and white Sonder theme as the default and Ricey, the session mascot.
 
 ```
 apps/web/src/components/sonder/**
