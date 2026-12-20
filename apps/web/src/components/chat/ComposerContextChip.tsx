@@ -1,4 +1,9 @@
-import type { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ProviderInstanceId,
+  ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -10,7 +15,11 @@ import { cn } from "~/lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { ContextBreakdownPopup, LIMIT_LEVEL_TEXT } from "./ContextBreakdownPopup";
+import {
+  ContextBreakdownPopup,
+  LIMIT_LEVEL_TEXT,
+  PlanLimitsSection,
+} from "./ContextBreakdownPopup";
 import { bindingLimitWindow, limitLevel, planLimitWindows } from "./contextBreakdown.logic";
 
 /** Primitives only, so a token tick that does not move the percent leaves the composer alone. */
@@ -27,12 +36,36 @@ export interface ComposerContextUsage {
   readonly providerInstanceId: ProviderInstanceId | null;
 }
 
-function LimitRing({ usedPercent }: { usedPercent: number }) {
+/** The binding plan limit as primitives, so a provider refresh that leaves it alone does not re-render. */
+function useBindingLimit(
+  environmentId: EnvironmentId,
+  instanceId: ProviderInstanceId | null,
+): { percent: number | null; label: string | null } {
+  const bindingWindow = (providers: ReadonlyArray<ServerProvider> | null | undefined) =>
+    bindingLimitWindow(
+      planLimitWindows(providers?.find((entry) => entry.instanceId === instanceId)),
+    );
+  const percent = useAtomValue(serverEnvironment.providersValueAtom(environmentId), (providers) => {
+    const window = bindingWindow(providers);
+    return window ? Math.round(window.usedPercent) : null;
+  });
+  const label = useAtomValue(
+    serverEnvironment.providersValueAtom(environmentId),
+    (providers) => bindingWindow(providers)?.label ?? null,
+  );
+  return { percent, label };
+}
+
+function LimitRing({ usedPercent, className }: { usedPercent: number; className?: string }) {
   const circumference = 2 * Math.PI * 6;
   return (
     <svg
       viewBox="0 0 16 16"
-      className={cn("me-1 size-3.5 shrink-0 -rotate-90", LIMIT_LEVEL_TEXT[limitLevel(usedPercent)])}
+      className={cn(
+        "size-3.5 shrink-0 -rotate-90",
+        LIMIT_LEVEL_TEXT[limitLevel(usedPercent)],
+        className,
+      )}
       aria-hidden="true"
     >
       <circle
@@ -70,21 +103,9 @@ export function ComposerContextChip({
   const [open, setOpen] = useState(false);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const { percent, costAmount, costCurrency } = usage;
-  // A number, so a provider refresh that leaves the binding limit alone does not re-render.
-  const limitPercent = useAtomValue(
-    serverEnvironment.providersValueAtom(usage.environmentId),
-    (providers) => {
-      const provider = providers?.find((entry) => entry.instanceId === usage.providerInstanceId);
-      const window = bindingLimitWindow(planLimitWindows(provider));
-      return window ? Math.round(window.usedPercent) : null;
-    },
-  );
-  const limitLabel = useAtomValue(
-    serverEnvironment.providersValueAtom(usage.environmentId),
-    (providers) =>
-      bindingLimitWindow(
-        planLimitWindows(providers?.find((entry) => entry.instanceId === usage.providerInstanceId)),
-      )?.label ?? null,
+  const { percent: limitPercent, label: limitLabel } = useBindingLimit(
+    usage.environmentId,
+    usage.providerInstanceId,
   );
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -107,7 +128,7 @@ export function ComposerContextChip({
             />
           }
         >
-          {limitPercent !== null ? <LimitRing usedPercent={limitPercent} /> : null}
+          {limitPercent !== null ? <LimitRing usedPercent={limitPercent} className="me-1" /> : null}
           {gt`${{ percent }}%`}
         </TooltipTrigger>
         <TooltipPopup>
@@ -141,6 +162,72 @@ export function ComposerContextChip({
           workspaceRoot={usage.workspaceRoot}
           providerInstanceId={usage.providerInstanceId}
         />
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function LimitChipPopup({
+  environmentId,
+  instanceId,
+}: {
+  environmentId: EnvironmentId;
+  instanceId: ProviderInstanceId;
+}) {
+  const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
+    (entry) => entry.instanceId === instanceId,
+  );
+  return (
+    <div className="w-72 text-xs">
+      <PlanLimitsSection provider={provider} />
+    </div>
+  );
+}
+
+/** The plan usage ring alone, for threads whose provider reports no context window yet. */
+export function ComposerLimitChip({
+  environmentId,
+  instanceId,
+  size,
+}: {
+  environmentId: EnvironmentId;
+  instanceId: ProviderInstanceId;
+  size: "sm" | "xs";
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const { percent, label } = useBindingLimit(environmentId, instanceId);
+  if (percent === null) return null;
+  const summary = showUsed
+    ? gt`${{ label }}: ${{ used: percent }}% used`
+    : gt`${{ label }}: ${{ remaining: 100 - percent }}% left`;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip disabled={open}>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  data-composer-limit-chip
+                  aria-label={summary}
+                  className={cn(
+                    "ms-1.5 inline-flex shrink-0 cursor-pointer items-center px-1",
+                    size === "xs" ? "h-6" : "h-7",
+                  )}
+                />
+              }
+            />
+          }
+        >
+          <LimitRing usedPercent={percent} />
+        </TooltipTrigger>
+        <TooltipPopup>{summary}</TooltipPopup>
+      </Tooltip>
+      <PopoverPopup side="top" align="end" padding="compact">
+        <LimitChipPopup environmentId={environmentId} instanceId={instanceId} />
       </PopoverPopup>
     </Popover>
   );

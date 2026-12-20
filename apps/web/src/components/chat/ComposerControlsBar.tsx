@@ -8,7 +8,11 @@ import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerGraphifyBadge } from "./ComposerGraphifyBadge";
 import { ComposerToolChips } from "./ComposerToolChips";
 import type { Thread } from "../../types";
-import { ComposerContextChip, type ComposerContextUsage } from "./ComposerContextChip";
+import {
+  ComposerContextChip,
+  ComposerLimitChip,
+  type ComposerContextUsage,
+} from "./ComposerContextChip";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -283,7 +287,13 @@ export function ComposerControlsBar(props: {
       {composerModelPicker}
       {props.contextUsage ? (
         <ComposerContextChip usage={props.contextUsage} size={controlSize} />
-      ) : null}
+      ) : (
+        <ComposerLimitChip
+          environmentId={environmentId}
+          instanceId={selectedInstanceId}
+          size={controlSize}
+        />
+      )}
       {/* The expanded footer shows the graph badge on its left, beside attach. */}
       {props.projectId && composerControlsCollapsed ? (
         <ComposerGraphifyBadge

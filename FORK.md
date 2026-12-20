@@ -237,7 +237,7 @@ packages/shared/src/projectScripts.ts
 
 ## Context, handoff and quota
 
-Why: show how full the context is and what fills it (Claude only), hand the whole session to a new model on a model switch, offer to continue on another provider when a usage limit is hit, and warn when two agents edit one folder.
+Why: show how full the context is and what fills it (Claude only), a plan usage ring for any provider that reports limits (shown alone before a thread reports its context), hand the whole session to a new model on a model switch, offer to continue on another provider when a usage limit is hit, and warn when two agents edit one folder.
 
 ```
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
