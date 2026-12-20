@@ -14,7 +14,6 @@ import {
   resolveSidebarThreadStatus,
   ThreadTopStatusLabel,
 } from "../sidebar/SidebarThreadRow";
-import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
@@ -28,7 +27,6 @@ import {
   type MissionGroup,
 } from "./mission.logic";
 import { MissionApprovals } from "./MissionApproval";
-import { missionMiniSupported, openMissionMini } from "./MissionMiniWindow";
 
 function MissionRow(props: {
   entry: MissionEntry;
@@ -100,16 +98,6 @@ export function MissionControlPage() {
               </h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
-          {missionMiniSupported ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="[-webkit-app-region:no-drag]"
-              onClick={() => void openMissionMini()}
-            >
-              <T>Mini window</T>
-            </Button>
-          ) : null}
         </WorkspacePageHeader>
         {entries.length === 0 ? (
           <Empty>
