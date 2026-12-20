@@ -16,7 +16,7 @@ export interface LocalModel {
 }
 
 /** The fast default: larger windows push model layers off a 16 GB GPU. */
-export const DEFAULT_LOCAL_CONTEXT_WINDOW = 262_144;
+const DEFAULT_LOCAL_CONTEXT_WINDOW = 262_144;
 const FALLBACK_CONTEXT_WINDOW = 8_192;
 const CHUNK_BYTES = 1 << 20;
 // GGUF scalar sizes by type id; 8 is string, 9 is array.
@@ -157,7 +157,7 @@ function slugBase(fileName: string) {
     .replace(/^-+|-+$/g, "");
 }
 
-export function localModelEntries(path: string, info: GgufInfo): LocalModel[] {
+function localModelEntries(path: string, info: GgufInfo): LocalModel[] {
   const base = slugBase(NodePath.basename(path));
   const name = info.name ?? NodePath.basename(path).replace(/\.gguf$/i, "");
   const trained = info.contextLength ?? FALLBACK_CONTEXT_WINDOW;
@@ -192,13 +192,27 @@ async function listModelFiles(folder: string, depth: number): Promise<string[]> 
   return files;
 }
 
+// Requests rescan the folders, so headers are reread only when a file changes.
+const infoCache = new Map<string, { readonly stamp: string; readonly info: GgufInfo | null }>();
+
+async function cachedGgufInfo(path: string) {
+  const stat = await NodeFSP.stat(path).catch(() => null);
+  if (!stat) return null;
+  const stamp = `${stat.mtimeMs}:${stat.size}`;
+  const cached = infoCache.get(path);
+  if (cached?.stamp === stamp) return cached.info;
+  const info = await readGgufInfo(path).catch(() => null);
+  infoCache.set(path, { stamp, info });
+  return info;
+}
+
 /** Finds GGUF models up to two folder levels below each folder; unreadable files are skipped. */
 export async function scanLocalModels(folders: ReadonlyArray<string>): Promise<LocalModel[]> {
   const models: LocalModel[] = [];
   const seen = new Set<string>();
   for (const folder of folders) {
     for (const path of await listModelFiles(folder, 2)) {
-      const info = await readGgufInfo(path).catch(() => null);
+      const info = await cachedGgufInfo(path);
       if (!info) continue;
       for (const model of localModelEntries(path, info)) {
         if (seen.has(model.slug)) continue;

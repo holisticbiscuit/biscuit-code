@@ -916,6 +916,48 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    localServerPath: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Local model server",
+        description:
+          "Path to llama.cpp's llama-server. When set, this instance runs the .gguf models found in Local model folders instead of Claude models, and starts the server when you send a message.",
+        providerSettingsForm: {
+          placeholder: "e.g. C:\\llama.cpp\\llama-server.exe",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
+    localModelFolders: Schema.String.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Local model folders",
+        description:
+          "Folders to scan for .gguf models, one per line. Subfolders two levels deep are included.",
+        providerSettingsForm: {
+          control: "textarea",
+          placeholder: "e.g. ~/models",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
+    localServerPort: TrimmedString.check(Schema.isPattern(/^(?:|[1-9]\d{0,4})$/)).pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Local server port",
+        description: "Port llama-server listens on, on 127.0.0.1. Leave empty for 8080.",
+        providerSettingsForm: { placeholder: "8080", clearWhenEmpty: "omit" },
+      }),
+    ),
+    localIdleMinutes: TrimmedString.check(Schema.isPattern(/^(?:|\d{1,4})$/)).pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Stop local server after idle minutes",
+        description:
+          "Frees the GPU after this many minutes without requests. Leave empty for 15; 0 keeps it running.",
+        providerSettingsForm: { placeholder: "15", clearWhenEmpty: "omit" },
+      }),
+    ),
     idleCompaction: InstanceIdleCompaction.pipe(
       Schema.withDecodingDefault(Effect.succeed("default" as const)),
       Schema.annotateKey({
@@ -931,7 +973,17 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
+    order: [
+      "binaryPath",
+      "homePath",
+      "autoCompactWindow",
+      "idleCompaction",
+      "launchArgs",
+      "localServerPath",
+      "localModelFolders",
+      "localServerPort",
+      "localIdleMinutes",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
