@@ -1,3 +1,5 @@
+import { APP_DISPLAY_NAME } from "~/branding";
+import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -43,6 +45,7 @@ import {
   type ThreadPopout,
 } from "../threadPopoutStore";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
+import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import { QuitHoldOverlay } from "./QuitHoldOverlay";
 import { Button } from "./ui/button";
@@ -134,6 +137,7 @@ function startPopoutWindow(view: Window): () => void {
       { "workspace.focusNext": moveFocus(1), "workspace.focusPrevious": moveFocus(-1) },
       { view, capture: true },
     ),
+    registerOpenFavoriteEditorCommand(view),
   ];
   return () => {
     for (const stop of stops) stop();
@@ -243,6 +247,18 @@ function ThreadPopoutPane({
   );
 }
 
+// One per native window: broadcast masking registers a single highlight per document.
+function PopoutWindowTitle({
+  view,
+  title,
+}: {
+  readonly view: Window;
+  readonly title: string | undefined;
+}) {
+  const broadcasting = useBroadcastMode(view);
+  return <title>{broadcasting ? APP_DISPLAY_NAME : title}</title>;
+}
+
 /**
  * A pop-out window: its threads side by side, laid out like the main window's split panes, with
  * a button in each pane's corner that opens a new session beside it.
@@ -303,7 +319,7 @@ function ThreadPopoutWindow({ name }: { readonly name: string }) {
       style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
     >
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
-      <title>{activeShell?.title}</title>
+      <PopoutWindowTitle view={first.window} title={activeShell?.title} />
       <RouterContextProvider router={popoutRouter}>
         <OwnerWindowContext value={first.window}>
           <PortalContainerContext value={first.popups}>

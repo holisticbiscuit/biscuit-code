@@ -1,10 +1,10 @@
+import { isReservedThemeId } from "@t3tools/shared/themeFile";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   getThemeColorsForMode,
   getThemeDefinition,
   getThemeModes,
-  isReservedThemeId,
   SONDER_BLACK_THEME,
   SONDER_THEME,
   THEME_COLOR_ROLES,
