@@ -18,7 +18,7 @@ import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalA
 import { Button } from "../ui/button";
 
 /** Opens the thread: through `onOpen` when the caller must reveal another window, else by route. */
-export function OpenThreadButton(props: { threadRef: ScopedThreadRef; onOpen?: () => void }) {
+function OpenThreadButton(props: { threadRef: ScopedThreadRef; onOpen?: () => void }) {
   const { threadRef, onOpen } = props;
   return (
     <Button

@@ -17,7 +17,7 @@ export type SonderMarkInput = {
 export type BiscuitHole = { cx: number; cy: number; r: number };
 export type SonderCut = "master" | "small";
 
-export const SONDER_WARN_PERCENT = 80;
+const SONDER_WARN_PERCENT = 80;
 
 // The logo's eight docking holes, in >_ order (assets/prod/logo.svg, index.html boot mark).
 const LOGO_HOLES = [

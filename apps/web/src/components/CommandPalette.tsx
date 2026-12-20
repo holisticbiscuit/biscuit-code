@@ -95,7 +95,6 @@ import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
-import { missionMiniSupported, openMissionMini } from "./mission/MissionMiniWindow";
 import {
   useDeferredValue,
   useEffect,
@@ -2141,19 +2140,6 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/mission" });
     },
   });
-
-  if (missionMiniSupported) {
-    actionItems.push({
-      kind: "action",
-      value: "action:mission-mini",
-      searchTerms: ["mini", "agents", "window", "floating", "always on top", "mission"],
-      title: gt`Agents mini window`,
-      icon: <RadarIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await openMissionMini();
-      },
-    });
-  }
 
   actionItems.push({
     kind: "action",
