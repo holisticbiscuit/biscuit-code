@@ -1,18 +1,17 @@
-// oxlint-disable effecttsgo/global-timers -- The chip follows the cursor and expires at Electron callback boundaries outside any Effect fiber.
+// oxlint-disable effecttsgo/global-timers -- The chip's expiry runs at Electron callback boundaries outside any Effect fiber.
 import * as Electron from "electron";
 
 // The pointer sits on the chip's top-left corner, like the in-window drag chip (12 px off).
 const CURSOR_OFFSET = { x: 12, y: 12 };
 const SIZE = { width: 280, height: 40 };
-const FOLLOW_MS = 16;
 const MAX_LABEL_CHARS = 60;
 // A renderer that dies mid-drag never sends the hide, so the chip removes itself.
 const MAX_SHOWN_MS = 60_000;
 
 let ghost: Electron.BrowserWindow | null = null;
-let follow: ReturnType<typeof setInterval> | null = null;
 let shownLabel: string | null = null;
 let expiry: ReturnType<typeof setTimeout> | null = null;
+let lastPoint: Electron.Point | null = null;
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -31,37 +30,54 @@ svg{flex:none}
 </style><div><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg><span>${escapeHtml(clampGhostLabel(label))}</span></div>`;
 }
 
-function placeAtCursor(window: Electron.BrowserWindow) {
-  const point = Electron.screen.getCursorScreenPoint();
-  window.setPosition(point.x + CURSOR_OFFSET.x, point.y + CURSOR_OFFSET.y, false);
+/** Where the chip goes for a pointer at `point` on the screen, in whole pixels. */
+export function ghostPosition(point: { x: number; y: number }): Electron.Point {
+  return {
+    x: Math.round(point.x + CURSOR_OFFSET.x),
+    y: Math.round(point.y + CURSOR_OFFSET.y),
+  };
+}
+
+function place(window: Electron.BrowserWindow, point: Electron.Point) {
+  const { x, y } = ghostPosition(point);
+  window.setPosition(x, y, false);
 }
 
 function hide() {
-  if (follow !== null) clearInterval(follow);
   if (expiry !== null) clearTimeout(expiry);
-  follow = null;
   expiry = null;
   shownLabel = null;
+  lastPoint = null;
   // A fresh window per drag, so nothing hidden lingers and keeps the app from quitting.
   if (ghost !== null && !ghost.isDestroyed()) ghost.destroy();
   ghost = null;
 }
 
+const ghostUrl = (label: string) =>
+  `data:text/html;charset=utf-8,${encodeURIComponent(ghostHtml(label))}`;
+
 /**
- * Shows a chip beside the cursor while a drag is outside every app window, where the page cannot
- * draw. It never takes focus or mouse input. `null` removes it.
+ * A chip beside the cursor while a drag is outside the app's windows; `null` removes it. Called on
+ * every pointer move (a timer here ticks every 16 or 31 ms on Windows and looks choppy). It reads
+ * the cursor itself because the page's screen point is off in a zoomed window.
  */
 export function setDragGhost(label: string | null): void {
   if (label === null) return hide();
+  const at = Electron.screen.getCursorScreenPoint();
+  lastPoint = at;
+  if (expiry !== null) clearTimeout(expiry);
+  expiry = setTimeout(hide, MAX_SHOWN_MS);
   if (ghost !== null && !ghost.isDestroyed()) {
     if (label !== shownLabel) {
       shownLabel = label;
-      void ghost.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(ghostHtml(label))}`);
+      void ghost.loadURL(ghostUrl(label));
     }
+    place(ghost, at);
     return;
   }
   const window = new Electron.BrowserWindow({
     ...SIZE,
+    ...ghostPosition(at),
     show: false,
     frame: false,
     transparent: true,
@@ -79,12 +95,8 @@ export function setDragGhost(label: string | null): void {
   shownLabel = label;
   window.webContents.once("did-finish-load", () => {
     if (ghost !== window || window.isDestroyed()) return;
-    placeAtCursor(window);
+    if (lastPoint !== null) place(window, lastPoint);
     window.showInactive();
   });
-  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(ghostHtml(label))}`);
-  expiry = setTimeout(hide, MAX_SHOWN_MS);
-  follow = setInterval(() => {
-    if (ghost === window && !window.isDestroyed()) placeAtCursor(window);
-  }, FOLLOW_MS);
+  void window.loadURL(ghostUrl(label));
 }

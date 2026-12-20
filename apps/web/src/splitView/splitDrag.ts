@@ -144,9 +144,12 @@ function resolveZone(point: { x: number; y: number }, item: SplitDragItem) {
 
 let ghostLabel: string | null = null;
 
-/** The desktop host draws the drag chip beside the cursor outside the window, where the page cannot. */
+/**
+ * The desktop host draws the drag chip beside the cursor outside the window, where the page cannot.
+ * Every move outside is sent, so the chip moves with pointer events like the in-window one.
+ */
 function syncDragGhost(label: string | null) {
-  if (label === ghostLabel) return;
+  if (label === null && ghostLabel === null) return;
   ghostLabel = label;
   void window.desktopBridge?.setDragGhost?.({ label }).catch(() => undefined);
 }

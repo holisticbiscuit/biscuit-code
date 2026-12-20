@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { clampGhostLabel, ghostHtml } from "./DesktopDragGhost.ts";
+import { clampGhostLabel, ghostHtml, ghostPosition } from "./DesktopDragGhost.ts";
 
 describe("drag ghost", () => {
   it("escapes a thread title so it renders as text", () => {
@@ -14,5 +14,9 @@ describe("drag ghost", () => {
     const long = clampGhostLabel("x".repeat(200));
     expect(long).toHaveLength(60);
     expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("puts the chip just below and right of the cursor, on whole pixels", () => {
+    expect(ghostPosition({ x: 100.4, y: -20.6 })).toEqual({ x: 112, y: -9 });
   });
 });
