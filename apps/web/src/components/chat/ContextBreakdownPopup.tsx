@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
+  type ServerProvider,
   type ServerProviderUsageWindow,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -201,6 +202,34 @@ function AutoCompactPicker({
   );
 }
 
+/** The plan's session and weekly limits, or nothing while they are unreadable. */
+export function PlanLimitsSection({
+  provider,
+  className,
+}: {
+  provider: ServerProvider | undefined;
+  className?: string;
+}) {
+  const gt = useGT();
+  // Mounts on open, so resets count from when the popover opened.
+  const [now] = useState(Date.now);
+  const limitWindows = planLimitWindows(provider);
+  if (limitWindows.length === 0) return null;
+  return (
+    <div className={cn("flex flex-col gap-2", className)}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-medium">{gt`Plan usage limits`}</span>
+        {provider?.auth.label ? (
+          <span className="min-w-0 truncate text-muted-foreground">{provider.auth.label}</span>
+        ) : null}
+      </div>
+      {limitWindows.map((window) => (
+        <PlanLimitRow key={window.id} window={window} now={now} />
+      ))}
+    </div>
+  );
+}
+
 function PlanLimitRow({ window, now }: { window: ServerProviderUsageWindow; now: number }) {
   const gt = useGT();
   const m = useMessages();
@@ -267,9 +296,6 @@ export function ContextBreakdownPopup({
   const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
     (entry) => entry.instanceId === providerInstanceId,
   );
-  const limitWindows = planLimitWindows(provider);
-  // Mounts on open, so resets count from when the popover opened.
-  const [now] = useState(Date.now);
   const locale = useFormattingLocale();
   const threadRef = scopeThreadRef(environmentId, threadId);
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
@@ -400,19 +426,7 @@ export function ContextBreakdownPopup({
           </div>
         </div>
       ) : null}
-      {limitWindows.length > 0 ? (
-        <div className="flex flex-col gap-2 border-t pt-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="font-medium">{gt`Plan usage limits`}</span>
-            {provider?.auth.label ? (
-              <span className="min-w-0 truncate text-muted-foreground">{provider.auth.label}</span>
-            ) : null}
-          </div>
-          {limitWindows.map((window) => (
-            <PlanLimitRow key={window.id} window={window} now={now} />
-          ))}
-        </div>
-      ) : null}
+      <PlanLimitsSection provider={provider} className="border-t pt-3" />
     </div>
   );
 }
