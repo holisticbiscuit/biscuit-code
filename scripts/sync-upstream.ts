@@ -3,6 +3,7 @@
 // Merges upstream T3 Code into this fork inside a sibling git worktree, so the checkout you are
 // working in is never touched. Only generated i18n catalog conflicts are resolved automatically.
 // Usage: node scripts/sync-upstream.ts [--dry-run (also previews fork files upstream touches)] [--push] [--release]
+//   --resolve keeps a merge with real conflicts (exit 2) for an agent to edit; --continue finishes it.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -219,12 +220,59 @@ function dryRun(startCommit: string, count: number) {
   process.exitCode = manual.length > 0 ? 1 : 0;
 }
 
+// Kept in the sync worktree's git dir by --resolve, so --continue can finish that merge.
+const STATE_FILE = "biscuit-sync-upstream.json";
+
+interface SyncState {
+  readonly startCommit: string;
+  readonly branch: string;
+  readonly tempBranch: string;
+  readonly count: number;
+  readonly forkTests: ReadonlyArray<string>;
+  readonly baseline: ReadonlyArray<string>;
+  readonly auto: ReadonlyArray<string>;
+  readonly manual: ReadonlyArray<string>;
+}
+
+/** 1-based lines that still hold a git conflict marker. */
+export function conflictMarkerLines(text: string): number[] {
+  return text
+    .split(/\r?\n/)
+    .flatMap((line, index) => (/^(?:<{7}|>{7})(?: |$)|^={7}$/.test(line) ? [index + 1] : []));
+}
+
+const syncTree = () => NodePath.join(NodePath.dirname(root), `${NodePath.basename(root)}-sync`);
+const statePath = (tree: string) =>
+  NodePath.resolve(tree, git(["rev-parse", "--git-dir"], tree), STATE_FILE);
+
+function removeSyncTree(tree: string) {
+  if (worktrees().some((entry) => samePath(entry.path, tree))) {
+    git(["worktree", "remove", "--force", tree]);
+  }
+  // Windows can leave files behind (locked node_modules); the path is ours, so clear it.
+  NodeFS.rmSync(tree, { recursive: true, force: true });
+}
+
+function makeStep(tree: string, tempBranch: string) {
+  return (name: string, fn: () => void) => {
+    console.log(`\n== ${name}`);
+    try {
+      fn();
+    } catch (error) {
+      console.error(`\nStep failed: ${name}\n${error instanceof Error ? error.message : error}`);
+      console.error(`Worktree kept for inspection: ${tree} (branch ${tempBranch})`);
+      process.exit(1);
+    }
+  };
+}
+
 function main() {
   const flags = new Set(process.argv.slice(2));
   const push = flags.has("--push") || flags.has("--release");
   if (flags.has("--release") && !flags.has("--push")) {
     throw new Error("--release needs --push: the release publishes what was pushed.");
   }
+  if (flags.has("--continue")) return continueSync(flags, push);
 
   git(["fetch", "upstream", "main"]);
   const count = Number(git(["rev-list", "--count", `HEAD..${UPSTREAM}`]));
@@ -236,38 +284,22 @@ function main() {
   const branch = git(["symbolic-ref", "--short", "HEAD"]);
   if (flags.has("--dry-run")) return dryRun(startCommit, count);
 
+  const resolve = flags.has("--resolve");
   // Fail before the slow install and baseline when a human is needed anyway.
   const predicted = predictConflicts(startCommit).manual;
-  if (predicted.length > 0) {
+  if (predicted.length > 0 && !resolve) {
     console.error(`Conflicts that need a human:\n  ${predicted.join("\n  ")}`);
     process.exit(1);
   }
 
-  const tree = NodePath.join(NodePath.dirname(root), `${NodePath.basename(root)}-sync`);
+  const tree = syncTree();
   const tempBranch = `sync-upstream/${process.hrtime.bigint()}`;
   git(["worktree", "prune"]);
-  const removeTree = () => {
-    if (worktrees().some((entry) => samePath(entry.path, tree))) {
-      git(["worktree", "remove", "--force", tree]);
-    }
-    // Windows can leave files behind (locked node_modules); the path is ours, so clear it.
-    NodeFS.rmSync(tree, { recursive: true, force: true });
-  };
-  removeTree();
+  removeSyncTree(tree);
   if (NodeFS.existsSync(tree))
     throw new Error(`${tree} exists but is not a git worktree; remove it first.`);
   git(["worktree", "add", "-b", tempBranch, tree, startCommit]);
-
-  const step = (name: string, fn: () => void) => {
-    console.log(`\n== ${name}`);
-    try {
-      fn();
-    } catch (error) {
-      console.error(`\nStep failed: ${name}\n${error instanceof Error ? error.message : error}`);
-      console.error(`Worktree kept for inspection: ${tree} (branch ${tempBranch})`);
-      process.exit(1);
-    }
-  };
+  const step = makeStep(tree, tempBranch);
 
   const mergeBase = git(["merge-base", startCommit, UPSTREAM]);
   const forkTests = git(["diff", "--name-only", "--diff-filter=AM", mergeBase, startCommit])
@@ -290,15 +322,70 @@ function main() {
     .split("\n")
     .filter(Boolean);
   const { auto, manual } = classifyConflicts(conflicts);
+  const state: SyncState = {
+    startCommit,
+    branch,
+    tempBranch,
+    count,
+    forkTests,
+    baseline: [...baseline],
+    auto,
+    manual,
+  };
+  if (manual.length > 0 && resolve) {
+    NodeFS.writeFileSync(statePath(tree), JSON.stringify(state, null, 2));
+    const rerun = flags.has("--release") ? " --release" : push ? " --push" : "";
+    console.error(
+      `Conflicts to resolve in ${tree}:\n  ${manual.join("\n  ")}\n` +
+        `Edit each file to keep both upstream's change and the fork's (FORK.md says why the fork ` +
+        `changed it), then finish with:\n  node scripts/sync-upstream.ts --continue${rerun}`,
+    );
+    process.exit(2);
+  }
   if (manual.length > 0) {
     git(["merge", "--abort"], tree);
-    removeTree();
+    removeSyncTree(tree);
     git(["branch", "-D", tempBranch]);
     console.error(`Conflicts that need a human:\n  ${manual.join("\n  ")}`);
     process.exit(1);
   }
+  finish(tree, state, flags, push);
+}
 
-  const apps = [...new Set(auto.map((path) => CATALOG.exec(path)![1]!))];
+/** Finishes a merge that --resolve kept, once its conflicted files have been edited. */
+function continueSync(flags: ReadonlySet<string>, push: boolean) {
+  const tree = syncTree();
+  const path = NodeFS.existsSync(tree) ? statePath(tree) : null;
+  if (path === null || !NodeFS.existsSync(path)) {
+    throw new Error(`No merge kept by --resolve in ${tree}.`);
+  }
+  const state: SyncState = JSON.parse(NodeFS.readFileSync(path, "utf8"));
+  const unresolved = state.manual.flatMap((file) => {
+    const full = NodePath.join(tree, file);
+    if (!NodeFS.existsSync(full)) return [];
+    const lines = conflictMarkerLines(NodeFS.readFileSync(full, "utf8"));
+    return lines.length > 0 ? [`${file}: line ${lines.join(", ")}`] : [];
+  });
+  if (unresolved.length > 0) {
+    throw new Error(`Conflict markers remain:\n  ${unresolved.join("\n  ")}`);
+  }
+  // -A also stages a conflict resolved by deleting the file.
+  git(["add", "-A", "--", ...state.manual], tree);
+  const left = git(["diff", "--name-only", "--diff-filter=U"], tree)
+    .split("\n")
+    .filter((file) => file !== "" && !state.auto.includes(file));
+  if (left.length > 0) throw new Error(`Still unmerged:\n  ${left.join("\n  ")}`);
+  finish(tree, state, flags, push);
+}
+
+function finish(tree: string, state: SyncState, flags: ReadonlySet<string>, push: boolean) {
+  const { startCommit, branch, tempBranch, count, forkTests } = state;
+  const baseline = new Set(state.baseline);
+  const step = makeStep(tree, tempBranch);
+  // A rerun of --continue finds catalogs it already resolved.
+  const unmerged = new Set(git(["diff", "--name-only", "--diff-filter=U"], tree).split("\n"));
+  const auto = state.auto.filter((file) => unmerged.has(file));
+  const apps = [...new Set(state.auto.map((path) => CATALOG.exec(path)![1]!))];
   const fromHead = new Map(
     apps.flatMap((app) => {
       const dir = `${app}/src/i18n/translations`;
@@ -358,7 +445,7 @@ function main() {
     step("release", () => run(process.execPath, ["scripts/release-fork.ts"], tree));
 
   const merged = git(["rev-parse", "HEAD"], tree);
-  removeTree();
+  removeSyncTree(tree);
   const checkedOut = worktrees().some((entry) => entry.branch === branch);
   if (checkedOut) {
     console.log(

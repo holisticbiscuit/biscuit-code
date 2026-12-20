@@ -9,6 +9,7 @@ import {
   parseUpstreamLog,
   planTests,
   restoreTranslations,
+  conflictMarkerLines,
 } from "./sync-upstream.ts";
 
 describe("classifyConflicts", () => {
@@ -105,5 +106,22 @@ describe("overlap", () => {
     expect(overlap(["src/a.ts", "src/z.ts"], log)).toEqual([
       { file: "src/a.ts", commits: ["aaa first", "bbb second"] },
     ]);
+  });
+});
+
+describe("conflictMarkerLines", () => {
+  it("finds leftover markers and ignores look-alikes", () => {
+    const text = [
+      "keep",
+      "<<<<<<< HEAD",
+      "ours",
+      "=======",
+      "theirs",
+      ">>>>>>> upstream/main",
+      "========",
+      "a <<<<<<< inside a line",
+    ].join("\n");
+    expect(conflictMarkerLines(text)).toEqual([2, 4, 6]);
+    expect(conflictMarkerLines("resolved\r\nfile\r\n")).toEqual([]);
   });
 });
