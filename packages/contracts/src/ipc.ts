@@ -1150,6 +1150,8 @@ export interface DesktopBridge {
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   /** `null` restores the normal app tray icon. */
   setTrayImage: (payload: { image: string | null }) => Promise<void>;
+  /** A chip beside the cursor while a drag is outside the app's windows; `null` removes it. */
+  setDragGhost?: (payload: { label: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
