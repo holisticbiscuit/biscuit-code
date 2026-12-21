@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot maintenance command; synchronous Node APIs keep it small.
 // Merges upstream T3 Code into this fork inside a sibling git worktree, so the checkout you are
 // working in is never touched. Only generated i18n catalog conflicts are resolved automatically.
-// Usage: node scripts/sync-upstream.ts [--dry-run (also previews fork files upstream touches)] [--push] [--release]
+// Usage: node scripts/sync-upstream.ts [--dry-run (also previews fork files upstream touches)] [--push] [--release (also pushes)]
 //   --resolve keeps a merge with real conflicts (exit 2) for an agent to edit; --continue finishes it.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -268,10 +268,8 @@ function makeStep(tree: string, tempBranch: string) {
 
 function main() {
   const flags = new Set(process.argv.slice(2));
+  // The release publishes what was pushed, so --release pushes too.
   const push = flags.has("--push") || flags.has("--release");
-  if (flags.has("--release") && !flags.has("--push")) {
-    throw new Error("--release needs --push: the release publishes what was pushed.");
-  }
   if (flags.has("--continue")) return continueSync(flags, push);
 
   git(["fetch", "upstream", "main"]);
