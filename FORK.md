@@ -402,7 +402,7 @@ apps/web/src/AppRoot.tsx
 
 ## Release and sync scripts
 
-Why: one command releases the fork (version from commit titles, Windows installer, GitHub Release with a stable and a beta channel), one command merges upstream, and this ledger keeps both honest.
+Why: one command releases the fork (version from commit titles, Windows installer, GitHub Release with a stable and a beta channel), one command merges upstream, and this ledger keeps both honest. The release build regenerates the preview annotation stylesheet, so the fork commits the copy that build produces and the checkout stays clean for the next sync.
 
 ```
 FORK.md
@@ -418,6 +418,7 @@ scripts/fork-ledger-check.test.ts
 scripts/build-desktop-artifact.ts
 scripts/build-desktop-artifact.test.ts
 apps/web/src/components/settings/SettingsPanels.tsx
+apps/desktop/src/preview/AnnotationStyles.generated.ts
 ```
 
 ## i18n additions
