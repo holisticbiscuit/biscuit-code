@@ -25,6 +25,7 @@ apps/desktop/src/app/DesktopEnvironment.ts
 apps/desktop/src/app/DesktopAppIdentity.test.ts
 apps/desktop/src/app/DesktopPreReadyPlatform.test.ts
 apps/desktop/src/app/DesktopStartupRecovery.ts
+apps/server/src/startup.raw.html
 ```
 
 ## Telemetry off
@@ -316,6 +317,7 @@ apps/web/src/components/settings/ThemeSettings.tsx
 apps/web/src/hooks/useTheme.ts
 apps/web/src/hooks/useTheme.test.ts
 apps/desktop/src/window/DesktopWindow.ts
+apps/desktop/src/window/connecting.html
 apps/server/src/httpResponseErrorGuard.ts
 apps/mobile/generated-uniwind-theme-names.json
 apps/mobile/generated-uniwind-themes.css
