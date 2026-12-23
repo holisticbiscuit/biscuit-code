@@ -14,6 +14,7 @@ const tracesTo = (policy?: ManagedPolicyDocument) =>
     Effect.provide(
       relayLayer(
         { serviceName: "t3code-server", runtime: "node", client: "environment-server" },
+        (set) => Effect.sync(() => set("minimal")),
         { tracesUrl: "https://traces.example.com", tracesDataset: "relay", tracesToken: "token" },
       ).pipe(Layer.provide(ManagedPolicy.layerTest(policy)), Layer.provide(FetchHttpClient.layer)),
     ),
@@ -34,10 +35,14 @@ it.effect("a policy with telemetry off stops relay tracing to T3 Connect", () =>
 );
 
 it("reports the server's relay tracing policy to clients", () => {
-  assert.isTrue(allowedFor({}, undefined));
-  assert.isFalse(allowedFor({ T3CODE_TELEMETRY_ENABLED: "false" }, undefined));
+  // Biscuit Code starts with telemetry off until the user picks a tier.
+  assert.isFalse(allowedFor({}, undefined));
+  assert.isTrue(allowedFor({}, undefined, "minimal"));
+  assert.isFalse(allowedFor({ T3CODE_TELEMETRY_ENABLED: "false" }, undefined, "minimal"));
   assert.isFalse(allowedFor({ CI: "true" }, undefined));
   assert.isTrue(allowedFor({ CI: "true", T3CODE_TELEMETRY_ENABLED: "true" }, undefined));
+  assert.isFalse(allowedFor({}, undefined, "off"));
+  assert.isFalse(allowedFor({ T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" }, undefined, "full"));
   assert.isFalse(
     allowedFor(
       { T3CODE_TELEMETRY_ENABLED: "true" },

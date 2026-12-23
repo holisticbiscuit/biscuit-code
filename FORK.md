@@ -30,12 +30,19 @@ apps/server/src/startup.raw.html
 
 ## Telemetry off
 
-Why: the fork must not report to T3 Code's analytics; analytics start disabled unless the user turns them on.
+Why: the fork must not report to T3 Code's analytics; the telemetry tier defaults to Off (`DEFAULT_TELEMETRY_TIER`) until the user picks one, which also keeps relay tracing off. The environment-only relay tracing gates check opt-outs at upstream's Minimal so a later opt-in still reaches the exporter, and upstream tests that assume the Minimal default name that tier explicitly. The user docs say Off is the default.
 
 ```
-apps/server/src/telemetry/AnalyticsService.ts
 apps/server/src/telemetry/AnalyticsService.test.ts
+apps/server/src/serverSettings.test.ts
+apps/server/src/cloud/relayTracing.test.ts
+apps/server/src/cloud/publicConfig.ts
+apps/desktop/src/ipc/methods/window.ts
+packages/contracts/src/settings.ts
 packages/shared/src/otelEnvironment.ts
+packages/shared/src/otelEnvironment.test.ts
+docs/user/telemetry.md
+docs/user/faq.md
 ```
 
 ## Split view

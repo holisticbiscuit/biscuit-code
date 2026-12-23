@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as NodeOS from "node:os";
 
-import { scrubFeedbackText } from "./scrubFeedback.ts";
+import { scrubFeedbackText } from "@t3tools/shared/telemetryScrub";
 
 const LINES = 40;
 const LINE_CHARS = 300;

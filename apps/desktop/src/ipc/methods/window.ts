@@ -152,7 +152,13 @@ export const installRelayTelemetryEnabled = Effect.fn("desktop.ipc.window.instal
         handler: () =>
           shellEnvironment.discoveryFinished.pipe(
             Effect.map((known) =>
-              !policyAllows || !isRelayTracingEnabled(env) ? false : known ? true : null,
+              // Only the environment's opt-outs: the renderer applies the saved tier, which
+              // Biscuit Code defaults to off.
+              !policyAllows || !isRelayTracingEnabled(env, { configuredTier: "minimal" })
+                ? false
+                : known
+                  ? true
+                  : null,
             ),
           ),
       }),

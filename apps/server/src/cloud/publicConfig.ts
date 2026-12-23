@@ -74,7 +74,9 @@ export function resolveRelayClientTracingConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
   fallback = buildTimeRelayClientTracing,
 ) {
-  if (!isRelayTracingEnabled(env)) {
+  // Only the environment's opt-outs here: relayLayer follows the saved tier, which Biscuit Code
+  // defaults to off, so the exporter must exist for a later opt-in to reach it.
+  if (!isRelayTracingEnabled(env, { configuredTier: "minimal" })) {
     return null;
   }
 
