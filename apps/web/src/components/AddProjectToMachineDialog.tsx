@@ -1,6 +1,5 @@
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useParams } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   getAddProjectInitialQuery,
@@ -61,10 +60,13 @@ import { MiddleTruncate } from "./ui/middle-truncate";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 import { Toggle, ToggleGroup } from "./ui/toggle-group";
 import { textDirection } from "~/textDirection";
+import { openProjectBesidePopoutDraft } from "~/threadPopoutActions";
 
 interface AddProjectToMachineRequest {
   readonly projectRef: ScopedProjectRef;
   readonly targetEnvironmentId: EnvironmentId | null;
+  /** The draft the machine is picked for, which moves to it. */
+  readonly draftId?: DraftId;
   readonly onReady?: (target: ScopedProjectRef) => void;
 }
 
@@ -105,7 +107,6 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
   const id = useId();
   const project = useProject(request.projectRef);
   const handleNewThread = useNewThreadHandler();
-  const { draftId: routeDraftId } = useParams({ strict: false });
   const { environments } = useEnvironments();
   const logicalEnvironments = useLogicalProjectEnvironments(project, false);
   const availableTargets = useAddProjectTargets(project, logicalEnvironments);
@@ -202,11 +203,11 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
   };
 
   // Lands the user on the new machine right away; its composer shows the clone
-  // and holds sends until it finishes. A draft open on the source project moves
-  // over with whatever was typed in it.
+  // and holds sends until it finishes. The draft it was opened from moves over
+  // with whatever was typed in it.
   const openClonedProject = (targetRef: ScopedProjectRef) => {
     const drafts = useComposerDraftStore.getState();
-    const draftId = routeDraftId as DraftId | undefined;
+    const { draftId } = request;
     const draft = draftId ? drafts.getDraftSession(draftId) : null;
     if (
       draftId &&
@@ -224,6 +225,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
       seedDraftModelSelection(draftId, targetRef);
       return;
     }
+    if (draftId && openProjectBesidePopoutDraft(draftId, targetRef, handleNewThread)) return;
     void handleNewThread(targetRef);
   };
 

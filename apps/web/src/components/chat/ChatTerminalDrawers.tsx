@@ -71,7 +71,7 @@ export function ChatTerminalDrawers(props: ChatTerminalDrawersProps) {
   const [mountedTerminalThreadKeys, setMountedTerminalThreadKeys] = useState<string[]>([]);
   const inMainWindow = useOwnerWindow() === window;
   const poppedOutThreadKeys = useThreadPopoutStore(
-    useShallow((state) => state.popouts.map((popout) => popout.key)),
+    useShallow((state) => state.popouts.map((popout) => scopedThreadKey(popout.threadRef))),
   );
   // Split panes share the window: another pane mounts its own thread's drawer.
   const inSplitPane = use(SplitPaneContext) !== null;

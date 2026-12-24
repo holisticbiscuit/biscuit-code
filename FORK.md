@@ -97,13 +97,16 @@ third-party-licenses.config.json
 
 ## Composer project picker
 
-Why: a new session picks its project from the composer row instead of only from the sidebar.
+Why: a new session picks its project from the composer row instead of only from the sidebar. The pick moves that session in place, so no other pane or window changes; upstream opens the project's own draft instead when the session is empty.
 
 ```
 apps/web/src/components/BranchToolbar.tsx
 apps/web/src/components/chat/DraftProjectControl.tsx
 apps/web/src/components/chat/DraftHeroHeadline.tsx
 apps/web/src/components/chat/DraftHeroHeadline.browser.test.tsx
+apps/web/src/lib/moveDraftToProject.ts
+apps/web/src/lib/moveDraftToProject.test.ts
+apps/web/src/speech/voiceInputSession.ts
 ```
 
 ## Pop-outs
@@ -125,6 +128,12 @@ apps/desktop/src/window/DesktopWindow.test.ts
 apps/desktop/src/window/DesktopDragGhost.ts
 apps/desktop/src/window/DesktopDragGhost.test.ts
 apps/desktop/src/ipc/methods/dragGhost.ts
+apps/web/src/appInit.tsx
+apps/web/src/components/DialogWindow.tsx
+apps/web/src/components/chat/ChatTerminalDrawers.tsx
+apps/web/src/components/AddProjectToMachineDialog.tsx
+apps/web/src/components/BranchToolbar.tsx
+apps/web/src/components/CommandPalette.tsx
 ```
 
 ## Mission control and tray

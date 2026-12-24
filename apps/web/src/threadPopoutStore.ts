@@ -16,6 +16,7 @@ import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 import { trackPenPresses } from "./lib/pressPointer";
 
 export interface ThreadPopout {
+  /** Its pane's id for good. A draft that moves machine changes `threadRef`, never this. */
   readonly key: string;
   /** The window's name, which is how the desktop app finds it. */
   readonly name: string;
@@ -109,14 +110,27 @@ export const threadPopoutsSupported = isElectron;
 // moment. A fresh name for each pop-out always makes a new window.
 let openedPopouts = 0;
 
-function findThreadPopout(threadRef: ScopedThreadRef): ThreadPopout | undefined {
-  const key = scopedThreadKey(threadRef);
-  return useThreadPopoutStore.getState().popouts.find((popout) => popout.key === key);
+const shows = (key: string | null) => (popout: ThreadPopout) =>
+  scopedThreadKey(popout.threadRef) === key;
+
+export function findThreadPopout(threadRef: ScopedThreadRef): ThreadPopout | undefined {
+  return useThreadPopoutStore.getState().popouts.find(shows(scopedThreadKey(threadRef)));
+}
+
+/** Keeps a draft's pane on it when the draft moves to another machine or takes a new thread id. */
+export function retargetThreadPopout(from: ScopedThreadRef, to: ScopedThreadRef): void {
+  const moved = findThreadPopout(from);
+  if (!moved) return;
+  useThreadPopoutStore.setState((state) => ({
+    popouts: state.popouts.map((popout) =>
+      popout === moved ? { ...popout, threadRef: to } : popout,
+    ),
+  }));
 }
 
 export function useThreadPopout(threadRef: ScopedThreadRef | null): ThreadPopout | undefined {
   const key = threadRef === null ? null : scopedThreadKey(threadRef);
-  return useThreadPopoutStore((state) => state.popouts.find((popout) => popout.key === key));
+  return useThreadPopoutStore((state) => state.popouts.find(shows(key)));
 }
 
 /**
@@ -437,12 +451,13 @@ function closePopoutWindow(name: string): void {
   const first = inWindow[0];
   if (!first) return;
   const keys = new Set(inWindow.map((popout) => popout.key));
+  const threadKeys = new Set(inWindow.map((popout) => scopedThreadKey(popout.threadRef)));
   useThreadPopoutStore.setState((state) => {
     const { [name]: _layout, ...layouts } = state.layouts;
     return {
       popouts: state.popouts.filter((entry) => entry.name !== name),
       citations: Object.fromEntries(
-        Object.entries(state.citations).filter(([key]) => !keys.has(key)),
+        Object.entries(state.citations).filter(([key]) => !threadKeys.has(key)),
       ),
       workingKey: state.workingKey !== null && keys.has(state.workingKey) ? null : state.workingKey,
       layouts,
@@ -461,7 +476,7 @@ export function closeThreadPopout(threadRef: ScopedThreadRef): void {
   if (!popout) return;
   if (popoutsInWindow(popout.name).length === 1) return closePopoutWindow(popout.name);
   useThreadPopoutStore.setState((state) => {
-    const { [popout.key]: _citation, ...citations } = state.citations;
+    const { [scopedThreadKey(threadRef)]: _citation, ...citations } = state.citations;
     const layout = state.layouts[popout.name];
     return {
       popouts: state.popouts.filter((entry) => entry !== popout),

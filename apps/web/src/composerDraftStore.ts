@@ -81,7 +81,7 @@ import { getLocalStorageItem } from "./hooks/useLocalStorage";
 import { readThreadPreviewState } from "./previewStateStore";
 import { findPaneByTarget } from "./splitView/splitLayout";
 import { useSplitViewStore } from "./splitView/splitViewStore";
-import { useThreadPopoutStore } from "./threadPopoutStore";
+import { isThreadPoppedOut } from "./threadPopoutStore";
 import {
   readInstanceCustomModels,
   resolveAppModelSelection,
@@ -705,8 +705,8 @@ interface ComposerDraftStoreState {
       /** Omitted keeps the draft's group. */
       group?: ThreadGroup | null;
       /**
-       * Creates the draft without making it the project's draft, which stays as it is: the draft
-       * opens in a pop-out window, and the project's own draft may be on screen elsewhere.
+       * Keeps the draft from becoming the project's draft, which stays as it is. A draft in a
+       * pop-out window never becomes it: the project's own draft may be on screen elsewhere.
        */
       unmapped?: boolean;
     },
@@ -1821,7 +1821,7 @@ export function readComposerDraftPrompt(target: ComposerThreadTarget): string | 
   return state.draftsByThreadKey[threadKey]?.prompt ?? "";
 }
 
-function draftThreadHasOpenPreview(draftThread: DraftThreadState | undefined): boolean {
+export function draftThreadHasOpenPreview(draftThread: DraftThreadState | undefined): boolean {
   if (draftThread === undefined) return false;
   const ref = scopeThreadRef(draftThread.environmentId, draftThread.threadId);
   return Object.keys(readThreadPreviewState(ref).sessions).length > 0;
@@ -1834,9 +1834,16 @@ function isDraftShownInSplit(
 ): boolean {
   const target = { kind: "draft", draftId: DraftId.make(draftId) } as const;
   if (findPaneByTarget(useSplitViewStore.getState().layout, target) !== null) return true;
-  if (draftThread === undefined) return false;
-  const key = scopedThreadKey(scopeThreadRef(draftThread.environmentId, draftThread.threadId));
-  return useThreadPopoutStore.getState().popouts.some((popout) => popout.key === key);
+  return isDraftPoppedOut(draftThread);
+}
+
+function isDraftPoppedOut(
+  draftThread: Pick<DraftSessionState, "environmentId" | "threadId"> | undefined,
+): boolean {
+  return (
+    draftThread !== undefined &&
+    isThreadPoppedOut(scopeThreadRef(draftThread.environmentId, draftThread.threadId))
+  );
 }
 
 function isComposerThreadKeyInUse(mappings: Record<string, string>, threadKey: string): boolean {
@@ -3180,21 +3187,16 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               existingThread,
               options,
             );
-            if (options?.unmapped) {
-              return {
-                draftThreadsByThreadKey: {
-                  ...state.draftThreadsByThreadKey,
-                  [draftId]: nextDraftThread,
-                },
-              };
-            }
-            const mappingKey = draftMappingKey(
-              normalizedLogicalProjectKey,
-              nextDraftThread.group?.id,
-            );
+            const unmapped = options?.unmapped === true || isDraftPoppedOut(existingThread);
+            const mappingKey = unmapped
+              ? null
+              : draftMappingKey(normalizedLogicalProjectKey, nextDraftThread.group?.id);
             const previousThreadKeyForLogicalProject =
-              state.logicalProjectDraftThreadKeyByLogicalProjectKey[mappingKey];
-            const hasSameLogicalMapping = previousThreadKeyForLogicalProject === draftId;
+              mappingKey === null
+                ? undefined
+                : state.logicalProjectDraftThreadKeyByLogicalProjectKey[mappingKey];
+            const hasSameLogicalMapping =
+              unmapped || previousThreadKeyForLogicalProject === draftId;
             const hasNoStaleMappingsForDraft = Object.entries(
               state.logicalProjectDraftThreadKeyByLogicalProjectKey,
             ).every(
@@ -3215,7 +3217,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                     mappedDraftId !== draftId || logicalKey === mappingKey,
                 ),
               );
-            nextLogicalProjectDraftThreadKeyByLogicalProjectKey[mappingKey] = draftId;
+            if (mappingKey !== null) {
+              nextLogicalProjectDraftThreadKeyByLogicalProjectKey[mappingKey] = draftId;
+            }
             const nextDraftThreadsByThreadKey: Record<string, DraftThreadState> = {
               ...state.draftThreadsByThreadKey,
               [draftId]: nextDraftThread,

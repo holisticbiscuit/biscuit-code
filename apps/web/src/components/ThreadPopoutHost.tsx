@@ -40,6 +40,7 @@ import {
   addThreadToPopoutWindow,
   closeAllThreadPopouts,
   closeThreadPopout,
+  retargetThreadPopout,
   revealThreadPopout,
   setPopoutWindowLayout,
   useThreadPopoutStore,
@@ -398,6 +399,26 @@ export function ThreadPopoutHost() {
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /connect, unmounts this host
   useEffect(() => closeAllThreadPopouts, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft that moves machine takes its pop-out pane along; the draft store is external
+  useEffect(
+    () =>
+      useComposerDraftStore.subscribe((state, previous) => {
+        if (state.draftThreadsByThreadKey === previous.draftThreadsByThreadKey) return;
+        for (const [draftId, before] of Object.entries(previous.draftThreadsByThreadKey)) {
+          const after = state.draftThreadsByThreadKey[draftId];
+          if (
+            !after ||
+            (after.environmentId === before.environmentId && after.threadId === before.threadId)
+          )
+            continue;
+          retargetThreadPopout(
+            scopeThreadRef(before.environmentId, before.threadId),
+            scopeThreadRef(after.environmentId, after.threadId),
+          );
+        }
+      }),
+    [],
+  );
   return names.map((name) => <ThreadPopoutWindow key={name} name={name} />);
 }
 

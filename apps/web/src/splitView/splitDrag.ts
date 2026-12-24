@@ -1,4 +1,3 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type PointerEventHandler, useSyncExternalStore } from "react";
 
@@ -6,6 +5,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 
 import type { DraftId } from "../composerDraftStore";
 import {
+  isThreadPoppedOut,
   type ScreenPoint,
   threadPopoutsSupported,
   useThreadPopoutStore,
@@ -183,10 +183,7 @@ export function moveSplitDrag(
  */
 export function popoutDropZoneAt(at: ScreenPoint, item: SplitDragItem): PopoutDropZone | null {
   const { popouts, layouts } = useThreadPopoutStore.getState();
-  if (item.kind === "thread") {
-    const key = scopedThreadKey(item.threadRef);
-    if (popouts.some((popout) => popout.key === key)) return null;
-  }
+  if (item.kind === "thread" && isThreadPoppedOut(item.threadRef)) return null;
   const zoom = appZoom();
   for (const name of new Set(popouts.map((popout) => popout.name))) {
     const view = popouts.find((popout) => popout.name === name)?.window;

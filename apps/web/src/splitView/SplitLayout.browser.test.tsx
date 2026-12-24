@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -13,6 +14,13 @@ import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { dispatchSnapShotComposerFocus } from "~/lib/desktopSnapShot";
 import { getRouter } from "~/router";
+import {
+  addThreadToPopoutWindow,
+  closeAllThreadPopouts,
+  openThreadPopout,
+  popoutsInWindow,
+  useThreadPopoutStore,
+} from "~/threadPopoutStore";
 import type { ThreadRouteTarget } from "~/threadRoutes";
 import {
   ENVIRONMENT_ID,
@@ -22,7 +30,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { EMPTY_LAYOUT, paneCount, type SplitLayout } from "./splitLayout";
 import { dropSplitDrag } from "./splitDrag";
 import { useSplitViewStore } from "./splitViewStore";
@@ -43,6 +51,7 @@ vi.mock("~/threadPopoutStore", async (importOriginal) => ({
 }));
 
 const STORAGE_KEY = "t3code:split-view:v1";
+const OTHER_PROJECT_ID = ProjectId.make("project-other");
 
 const server = (threadId: string): ThreadRouteTarget => ({
   kind: "server",
@@ -70,10 +79,16 @@ async function openSplit(options: {
   await page.viewport(1600, 1000);
   await using stack = new AsyncDisposableStack();
   stack.defer(() => {
+    closeAllThreadPopouts();
     useSplitViewStore.setState({ layout: EMPTY_LAYOUT });
     localStorage.removeItem(STORAGE_KEY);
   });
-  stack.use(installFakeEnvironment(options.threads, { acceptCommands: true }));
+  stack.use(
+    installFakeEnvironment(options.threads, {
+      acceptCommands: true,
+      extraProjects: [{ id: OTHER_PROJECT_ID, title: "other" }],
+    }),
+  );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -422,4 +437,142 @@ it("dropping on a composer attaches context, no new pane", async () => {
   expect(received).toHaveBeenCalledTimes(1);
   expect(navigate).not.toHaveBeenCalled();
   expect(paneCount(useSplitViewStore.getState().layout)).toBe(2);
+});
+
+/** An unsent draft; `own` makes it the one New thread opens in its project. */
+function seedDraft(id: string, project: "render" | "other", own: boolean) {
+  const projectId = project === "render" ? PROJECT_ID : OTHER_PROJECT_ID;
+  const draftId = DraftId.make(id);
+  const threadId = ThreadId.make(`${id}-thread`);
+  const projectRef = scopeProjectRef(ENVIRONMENT_ID, projectId);
+  useComposerDraftStore
+    .getState()
+    .setLogicalProjectDraftThreadId(
+      `${ENVIRONMENT_ID}:/workspace/${project}`,
+      projectRef,
+      draftId,
+      {
+        threadId,
+        ...(own ? {} : { unmapped: true }),
+      },
+    );
+  return { draftId, threadRef: scopeThreadRef(ENVIRONMENT_ID, threadId) };
+}
+
+const projectOf = (draftId: DraftId) =>
+  useComposerDraftStore.getState().getDraftSession(draftId)?.projectId;
+
+async function pickOtherProject(pane: () => HTMLElement | null | undefined) {
+  const chip = await vi.waitFor(() => {
+    const trigger = pane()?.querySelector<HTMLElement>("[data-draft-project-trigger]");
+    expect(trigger).toBeTruthy();
+    return trigger!;
+  });
+  const view = chip.ownerDocument;
+  chip.focus();
+  chip.click();
+  const option = await vi.waitFor(() => {
+    const found = [...view.querySelectorAll<HTMLElement>('[role="option"]')].find((candidate) =>
+      candidate.textContent?.includes("other"),
+    );
+    expect(found).toBeTruthy();
+    return found!;
+  });
+  option.click();
+  await vi.waitFor(() => expect(pane()?.textContent).toContain("other"));
+}
+
+const ownDraft = () => seedDraft("draft-main", "other", true).draftId;
+
+it.each([
+  { main: "a thread", split: false, prompt: "", open: () => ({ layout: EMPTY_LAYOUT }) },
+  { main: "split threads", split: true, prompt: "", open: () => ({ layout: twoPaneLayout(0) }) },
+  {
+    main: "the picked project's draft",
+    split: false,
+    prompt: "typed text",
+    open: () => ({ layout: EMPTY_LAYOUT, route: `/draft/${ownDraft()}` }),
+  },
+  {
+    main: "a split with the picked project's draft",
+    split: true,
+    prompt: "",
+    open: () => ({
+      layout: layoutOf([server("thread-a"), { kind: "draft", draftId: ownDraft() }], 0),
+    }),
+  },
+])("a project picked in a pop-out leaves the main window on $main", async (row) => {
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
+  const { layout, route = pathOf("thread-a") } = { route: undefined, ...row.open() };
+  const popped = seedDraft("draft-popped", "render", false);
+  const beside = seedDraft("draft-beside", "render", false);
+  if (row.prompt) useComposerDraftStore.getState().setPrompt(popped.draftId, row.prompt);
+  const { app, router } = await openSplit({ threads: twoThreads(), layout, route });
+  await using _app = app;
+  await openThreadPopout(popped.threadRef, () => import("~/components/threadPopoutChat"));
+  const [popout] = useThreadPopoutStore.getState().popouts;
+  if (row.split) addThreadToPopoutWindow(popout!.name, beside.threadRef);
+  const drafts = () => Object.keys(useComposerDraftStore.getState().draftThreadsByThreadKey);
+  const before = drafts();
+
+  await pickOtherProject(() =>
+    popout!.window.document.querySelector<HTMLElement>(`[data-popout-pane="${popout!.key}"]`),
+  );
+
+  expect(projectOf(popped.draftId)).toBe(OTHER_PROJECT_ID);
+  expect(projectOf(beside.draftId)).toBe(PROJECT_ID);
+  expect(router.history.location.pathname).toBe(route);
+  expect(useSplitViewStore.getState().layout).toEqual(layout);
+  expect(popoutsInWindow(popout!.name)).toHaveLength(row.split ? 2 : 1);
+  expect(drafts()).toEqual(before);
+});
+
+it("a pop-out keeps its draft when the draft moves to another machine", async () => {
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
+  const popped = seedDraft("draft-popped", "render", false);
+  const { app } = await openSplit({
+    threads: twoThreads(),
+    layout: EMPTY_LAYOUT,
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  await openThreadPopout(popped.threadRef, () => import("~/components/threadPopoutChat"));
+  const { document: view } = useThreadPopoutStore.getState().popouts[0]!.window;
+  const editor = () => view.querySelector('[data-testid="composer-editor"]');
+  await vi.waitFor(() => expect(editor()).not.toBeNull());
+  const before = editor();
+
+  const projectRef = scopeProjectRef(EnvironmentId.make("elsewhere"), OTHER_PROJECT_ID);
+  await act(async () =>
+    useComposerDraftStore.getState().setDraftThreadContext(popped.draftId, { projectRef }),
+  );
+
+  expect(useThreadPopoutStore.getState().popouts).toHaveLength(1);
+  expect(editor()).toBe(before);
+});
+
+it("a project picked in a split pane changes that pane, not the pane already on that project", async () => {
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
+  const picked = seedDraft("draft-picked", "render", true);
+  const other = seedDraft("draft-other", "other", true);
+  const layout = layoutOf(
+    [
+      { kind: "draft", draftId: other.draftId },
+      { kind: "draft", draftId: picked.draftId },
+    ],
+    1,
+  );
+  const { app, router } = await openSplit({
+    threads: twoThreads(),
+    layout,
+    route: `/draft/${picked.draftId}`,
+  });
+  await using _app = app;
+
+  await pickOtherProject(() => paneElement("pane-1"));
+
+  expect(projectOf(picked.draftId)).toBe(OTHER_PROJECT_ID);
+  expect(projectOf(other.draftId)).toBe(OTHER_PROJECT_ID);
+  expect(router.history.location.pathname).toBe(`/draft/${picked.draftId}`);
+  expect(useSplitViewStore.getState().layout).toEqual(layout);
 });

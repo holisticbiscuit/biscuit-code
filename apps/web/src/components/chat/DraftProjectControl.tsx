@@ -34,6 +34,7 @@ import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { textDirection } from "~/textDirection";
+import { openProjectBesidePopoutDraft } from "~/threadPopoutActions";
 import { useSortedProjectGroups } from "../CommandPaletteLookups";
 import { ComposerContextLabel } from "../ComposerContextLabel";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
@@ -145,6 +146,7 @@ export function useDraftProjectTarget({
     pendingScratchRef.current = null;
     if (!moveDraftToProject(draftId, project)) {
       const projectRef = scopeProjectRef(project.environmentId, project.id);
+      if (openProjectBesidePopoutDraft(draftId, projectRef, openProjectDraft)) return;
       const group = useComposerDraftStore.getState().getDraftSession(draftId)?.group;
       return group ? openProjectDraft(projectRef, { group }) : openProjectDraft(projectRef);
     }
@@ -164,12 +166,18 @@ export function useDraftProjectTarget({
     await selectProject(project);
     return true;
   };
-  const startScratchAndFocus = () =>
+  const startScratchAndFocus = (trigger: HTMLElement | null) => {
+    const paneOf = (element: Element | null) =>
+      element?.closest("[data-split-pane], [data-popout-pane]") ?? null;
+    const pane = paneOf(trigger);
     void startScratch().then((started) => {
-      if (started) {
-        document.querySelector<HTMLElement>("[data-draft-project-trigger]")?.focus();
-      }
+      if (!started || !pane) return;
+      // Focus makes its pane the active one, so leave a user who moved to another pane there.
+      const focused = paneOf(pane.ownerDocument.activeElement);
+      if (focused !== null && focused !== pane) return;
+      pane.querySelector<HTMLElement>("[data-draft-project-trigger]")?.focus();
     });
+  };
 
   return {
     environments,
@@ -237,6 +245,7 @@ export function DraftProjectPicker({
 }: DraftProjectPickerProps) {
   const gt = useGT();
   const composerMenuProps = useComposerMenuProps();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const activeProjectKey = activeProjectGroup?.projectKey ?? "";
   const triggerLabel = isScratchDraft
     ? gt`No project`
@@ -321,7 +330,7 @@ export function DraftProjectPicker({
       return;
     }
     if (key === NO_PROJECT_VALUE) {
-      if (!isScratchDraft) onStartScratch?.();
+      if (!isScratchDraft) onStartScratch?.(triggerRef.current);
       return;
     }
     const entry = projectEntryByKey.get(key);
@@ -346,6 +355,7 @@ export function DraftProjectPicker({
         <TooltipTrigger
           render={
             <ComboboxTrigger
+              ref={triggerRef}
               render={<ComposerControl size="xs" className="min-w-0 shrink" />}
               aria-label={gt`Project`}
               data-draft-project-trigger=""
@@ -378,6 +388,7 @@ export function DraftProjectPicker({
         <TooltipTrigger
           render={
             <ComboboxTrigger
+              ref={triggerRef}
               render={<InlineButton tone="picker" />}
               // A combobox is named only by attributes, never by the project name inside it.
               aria-label={triggerLabel}

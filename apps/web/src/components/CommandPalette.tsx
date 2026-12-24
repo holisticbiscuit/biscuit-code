@@ -210,6 +210,8 @@ import {
   isWindowsPlatform,
   newProjectId,
 } from "../lib/utils";
+import { openProjectBesidePopoutDraft } from "../threadPopoutActions";
+import { revealThreadPopout } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import {
   applyWslEnvironmentConfiguration,
@@ -738,8 +740,17 @@ function OpenCommandPaletteDialog(props: {
     project: EnvironmentProject,
     pathnameAtSubmit: string,
   ): Promise<boolean> => {
-    if (addProjectDraftId === null || !moveDraftToProject(addProjectDraftId, project)) {
-      return false;
+    if (addProjectDraftId === null) return false;
+    if (!moveDraftToProject(addProjectDraftId, project)) {
+      return openProjectBesidePopoutDraft(
+        addProjectDraftId,
+        scopeProjectRef(project.environmentId, project.id),
+        handleNewThread,
+      );
+    }
+    const draft = useComposerDraftStore.getState().getDraftSession(addProjectDraftId);
+    if (draft && revealThreadPopout(scopeThreadRef(draft.environmentId, draft.threadId))) {
+      return true;
     }
     if (router.latestLocation.pathname === pathnameAtSubmit) {
       await navigate({ to: "/draft/$draftId", params: { draftId: addProjectDraftId } });

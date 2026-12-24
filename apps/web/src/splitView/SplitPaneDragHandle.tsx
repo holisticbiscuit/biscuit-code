@@ -1,4 +1,3 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { GripVerticalIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { type PointerEvent, use } from "react";
@@ -31,14 +30,13 @@ export function SplitPaneDragHandle() {
   const threadRef = pane?.threadRef ?? null;
   const view = useOwnerWindow();
   const inMainWindow = view === window;
-  const paneKey = threadRef ? scopedThreadKey(threadRef) : null;
   const windowPanes = useThreadPopoutStore((state) =>
     inMainWindow ? 0 : state.popouts.filter((popout) => popout.window === view).length,
   );
-  if (!threadPopoutsSupported || !threadRef || !paneKey) return null;
+  if (!threadPopoutsSupported || !pane || !threadRef) return null;
   if (!inMainWindow && windowPanes < 2) return null;
   const move = (event: PointerEvent) =>
-    movePopoutPaneDrag(view, { x: event.clientX, y: event.clientY }, paneKey);
+    movePopoutPaneDrag(view, { x: event.clientX, y: event.clientY }, pane.paneId);
   return (
     <Button
       variant="ghost"

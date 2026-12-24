@@ -1,16 +1,19 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { type M, msg } from "gt-react";
 import { use } from "react";
 
 import { toastManager } from "./components/ui/toast";
+import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
+import type { NewThreadHandler } from "./hooks/useHandleNewThread";
 import { useOwnerWindow } from "./lib/ownerWindow";
 import { popoutDropZoneAt } from "./splitView/splitDrag";
 import { SplitPaneContext } from "./splitView/splitPaneContext";
 import {
   addThreadToPopoutWindow,
   closeThreadPopout,
+  findThreadPopout,
   openThreadPopout,
   revealThreadPopout,
   type ScreenPoint,
@@ -49,6 +52,34 @@ export function dropThreadOutside(threadRef: ScopedThreadRef, m: M, at: ScreenPo
 }
 
 /**
+ * For a project picked for a draft that cannot move to it: a draft shown in a pop-out gets the
+ * project's new session beside it, and the main window keeps what it shows. False when no pop-out
+ * shows the draft.
+ */
+export function openProjectBesidePopoutDraft(
+  draftId: DraftId,
+  projectRef: ScopedProjectRef,
+  handleNewThread: NewThreadHandler,
+): boolean {
+  const session = useComposerDraftStore.getState().getDraftSession(draftId);
+  const popout =
+    session && findThreadPopout(scopeThreadRef(session.environmentId, session.threadId));
+  if (!popout) return false;
+  void handleNewThread(projectRef, {
+    fresh: true,
+    keepRoute: true,
+    ...(session.group ? { group: session.group } : {}),
+  }).then((created) => {
+    if (!created) return;
+    addThreadToPopoutWindow(
+      popout.name,
+      scopeThreadRef(projectRef.environmentId, created.threadId),
+    );
+  });
+  return true;
+}
+
+/**
  * For the chat a thread pop-out shows: closes the window and shows its thread in the main window,
  * which comes to the front. Null in the main window, which has nowhere to return to.
  */
@@ -57,12 +88,11 @@ export function useReturnToMainWindow(): (() => void) | null {
   // In a pop-out this is the pop-out's router, which brings the main window forward.
   const navigate = useNavigate();
   // A window with several threads: the pane this hook renders in names its thread.
-  const paneKey = use(SplitPaneContext)?.threadRef ?? null;
+  const paneId = use(SplitPaneContext)?.paneId ?? null;
   const threadRef = useThreadPopoutStore(
     (state) =>
       state.popouts.find(
-        (popout) =>
-          popout.window === view && (paneKey === null || popout.key === scopedThreadKey(paneKey)),
+        (popout) => popout.window === view && (paneId === null || popout.key === paneId),
       )?.threadRef,
   );
   if (threadRef === undefined) return null;

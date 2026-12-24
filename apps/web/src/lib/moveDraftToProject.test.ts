@@ -21,21 +21,13 @@ import {
 } from "../components/chat/preparingComposerImages";
 import { composerTargetKey, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { getClientSettings } from "../hooks/useSettings";
+import { applyPreviewServerSnapshot, resetPreviewStateForTests } from "../previewStateStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPendingWorkspaceDefault } from "./draftWorkspaceDefaults";
 import { moveDraftToProject } from "./moveDraftToProject";
 
 const destinationWorkspace = vi.hoisted(() => ({
   read: null as Promise<{ envMode?: "local" | "worktree" }> | null,
-}));
-const voiceInput = vi.hoisted(() => ({ ownerKey: null as string | null }));
-const pendingKeys = vi.hoisted(() => ({ ownerKey: null as string | null }));
-vi.mock("../components/chat/pendingKeys", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../components/chat/pendingKeys")>()),
-  hasPendingKeys: (ownerKey: string) => pendingKeys.ownerKey === ownerKey,
-}));
-vi.mock("../speech/voiceInputSession", () => ({
-  hasActiveVoiceInput: (ownerKey: string) => voiceInput.ownerKey === ownerKey,
 }));
 vi.mock("./retargetDraftWorkspace", () => ({
   retargetDraftWorkspace: () => destinationWorkspace.read ?? Promise.resolve({}),
@@ -65,8 +57,6 @@ const addedRef = scopeProjectRef(environmentId, added.id);
 
 beforeEach(() => {
   destinationWorkspace.read = null;
-  voiceInput.ownerKey = null;
-  pendingKeys.ownerKey = null;
   useComposerDraftStore.setState({
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
@@ -87,12 +77,37 @@ describe("moveDraftToProject", () => {
     expect(store.getComposerDraft(draftId)?.prompt).toBe("Plan the next project");
   });
 
-  it("moves a draft holding only pasted keys that are not saved yet", () => {
+  it("moves an empty draft too, so its pane never switches to another draft", () => {
     const store = useComposerDraftStore.getState();
-    pendingKeys.ownerKey = composerTargetKey(draftId);
 
     expect(moveDraftToProject(draftId, added)).toBe(true);
     expect(store.getDraftSessionByProjectRef(addedRef)?.draftId).toBe(draftId);
+  });
+
+  it("leaves the project its own draft while that holds browser tabs", () => {
+    const store = useComposerDraftStore.getState();
+    const own = DraftId.make("draft-with-tabs");
+    const projectKey = deriveLogicalProjectKeyFromSettings(
+      added,
+      selectProjectGroupingSettings(getClientSettings()),
+    );
+    store.setLogicalProjectDraftThreadId(projectKey, addedRef, own);
+    const ownRef = scopeThreadRef(environmentId, store.getDraftSession(own)!.threadId);
+    applyPreviewServerSnapshot(ownRef, {
+      threadId: ownRef.threadId,
+      tabId: "tab-1",
+      navStatus: { _tag: "Success", url: "http://localhost:3000/", title: "App" },
+      canGoBack: false,
+      canGoForward: false,
+      updatedAt: "2026-03-01T00:00:00.000Z",
+    });
+    try {
+      expect(moveDraftToProject(draftId, added)).toBe(true);
+      expect(store.getDraftSession(draftId)?.projectId).toBe(added.id);
+      expect(store.getDraftSessionByLogicalProjectKey(projectKey)?.draftId).toBe(own);
+    } finally {
+      resetPreviewStateForTests();
+    }
   });
 
   it("moves a draft holding only an image that is still preparing", () => {

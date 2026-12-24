@@ -455,13 +455,6 @@ export class VoiceInputSession {
 const sessions = new Map<VoiceInputSession, number>();
 const registryListeners = new Set<() => void>();
 
-export function hasActiveVoiceInput(ownerKey: string): boolean {
-  for (const session of sessions.keys()) {
-    if (session.ownerKey === ownerKey && voiceInputBlocksSubmission(session.state)) return true;
-  }
-  return false;
-}
-
 export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boolean): boolean {
   for (const session of sessions.keys()) {
     if (
