@@ -4,10 +4,13 @@
 // working in is never touched. Only generated i18n catalog conflicts are resolved automatically.
 // Usage: node scripts/sync-upstream.ts [--dry-run (also previews fork files upstream touches)] [--push] [--release (also pushes)]
 //   --resolve keeps a merge with real conflicts (exit 2) for an agent to edit; --continue finishes it.
+//   --dropped "<path> <reason>" (repeatable) accepts that upstream's code replaces the fork's there.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+
+import { describeLost, DROPPED_TRAILER, droppedFiles, findLost } from "./fork-guard.ts";
 
 const UPSTREAM = "upstream/main";
 const TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
@@ -253,6 +256,16 @@ function removeSyncTree(tree: string) {
   NodeFS.rmSync(tree, { recursive: true, force: true });
 }
 
+/** The `--dropped "<path> <reason>"` flags as trailers for the merge commit. */
+export function droppedTrailers(argv: ReadonlyArray<string>): string[] {
+  return argv.flatMap((flag, index) => {
+    if (flag !== "--dropped") return [];
+    const trailer = `${DROPPED_TRAILER}: ${argv[index + 1] ?? ""}`;
+    if (droppedFiles(trailer).size === 0) throw new Error('Use --dropped "<path> <reason>".');
+    return [trailer];
+  });
+}
+
 function makeStep(tree: string, tempBranch: string) {
   return (name: string, fn: () => void) => {
     console.log(`\n== ${name}`);
@@ -330,8 +343,9 @@ function main() {
     auto,
     manual,
   };
+  // A clean merge can still fail a later step, which --continue then picks up.
+  NodeFS.writeFileSync(statePath(tree), JSON.stringify(state, null, 2));
   if (manual.length > 0 && resolve) {
-    NodeFS.writeFileSync(statePath(tree), JSON.stringify(state, null, 2));
     const rerun = flags.has("--release") ? " --release" : push ? " --push" : "";
     console.error(
       `Conflicts to resolve in ${tree}:\n  ${manual.join("\n  ")}\n` +
@@ -367,8 +381,13 @@ function continueSync(flags: ReadonlySet<string>, push: boolean) {
   if (unresolved.length > 0) {
     throw new Error(`Conflict markers remain:\n  ${unresolved.join("\n  ")}`);
   }
-  // -A also stages a conflict resolved by deleting the file.
-  git(["add", "-A", "--", ...state.manual], tree);
+  // -A also stages a conflict resolved by deleting the file. An earlier try may have staged that
+  // already, and git refuses a path that is in neither the tree nor the index.
+  const stageable = state.manual.filter(
+    (file) =>
+      NodeFS.existsSync(NodePath.join(tree, file)) || git(["ls-files", "--", file], tree) !== "",
+  );
+  if (stageable.length > 0) git(["add", "-A", "--", ...stageable], tree);
   const left = git(["diff", "--name-only", "--diff-filter=U"], tree)
     .split("\n")
     .filter((file) => file !== "" && !state.auto.includes(file));
@@ -395,6 +414,25 @@ function finish(tree: string, state: SyncState, flags: ReadonlySet<string>, push
     }),
   );
   if (auto.length > 0) git(["checkout", "--theirs", "--", ...auto], tree);
+  const dropped = droppedTrailers(process.argv);
+  // Before the slow steps. The pre-push hook checks the finished merge again.
+  step("fork changes kept", () => {
+    git(["add", "-A"], tree);
+    const lost = findLost(
+      {
+        base: git(["merge-base", startCommit, UPSTREAM]),
+        fork: startCommit,
+        upstream: UPSTREAM,
+        result: git(["write-tree"], tree),
+      },
+      tree,
+    ).filter(({ file }) => !droppedFiles(dropped.join("\n")).has(file));
+    if (lost.length > 0)
+      throw new Error(
+        `${describeLost(lost)}\nThen run --continue again. Where upstream really replaces the ` +
+          `fork's code, add for each file:\n  --dropped "<path> <reason>"`,
+      );
+  });
   step("vp i", () => run("vp", ["i"], tree));
   for (const app of apps) {
     step(`i18n catalogs: ${app}`, () => {
@@ -433,7 +471,16 @@ function finish(tree: string, state: SyncState, flags: ReadonlySet<string>, push
   });
 
   git(["add", "-A"], tree);
-  git(["commit", "-m", `chore: merge upstream T3 Code (${count} commits)`, "-m", TRAILER], tree);
+  git(
+    [
+      "commit",
+      "-m",
+      `chore: merge upstream T3 Code (${count} commits)`,
+      "-m",
+      [...dropped, TRAILER].join("\n"),
+    ],
+    tree,
+  );
 
   if (push)
     step(`git push origin ${tempBranch}:main`, () =>

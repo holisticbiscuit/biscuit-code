@@ -28,6 +28,17 @@ apps/desktop/src/app/DesktopStartupRecovery.ts
 apps/server/src/startup.raw.html
 ```
 
+## The name in the built app
+
+Why: every text a user or an agent reads says Biscuit Code, in every language, without editing upstream's thousands of strings. The installer build renames them in the built files (`scripts/brand-output.ts`), so source keeps upstream's wording and new upstream text is renamed by itself. Names of upstream's own services, and names that saved files or other programs are matched against, stay; the script lists them. A release fails when the built app still has the old name.
+
+```
+scripts/brand-output.ts
+scripts/brand-output.test.ts
+scripts/build-desktop-artifact.ts
+scripts/release-fork.ts
+```
+
 ## Telemetry off
 
 Why: the fork must not report to T3 Code's analytics; the telemetry tier defaults to Off (`DEFAULT_TELEMETRY_TIER`) until the user picks one, which also keeps relay tracing off. The environment-only relay tracing gates check opt-outs at upstream's Minimal so a later opt-in still reaches the exporter, and upstream tests that assume the Minimal default name that tier explicitly. The user docs say Off is the default.
@@ -111,7 +122,7 @@ apps/web/src/speech/voiceInputSession.ts
 
 ## Pop-outs
 
-Why: drag a sidebar thread or a split pane out of the window into its own window, placed at the cursor on that display. Dragging New session out opens a fresh session in a pop-out window that holds several sessions side by side; + in a pane adds another, and a thread, New session or pane grip dragged onto a pane edge splits the window there; a pane's grip moves it within the window. While a drag is outside the window, the desktop host shows a chip beside the cursor, and on Windows opens the pop-outs when the drag is held over the app's taskbar button.
+Why: drag a sidebar thread or a split pane out of the window into its own window, placed at the cursor on that display. Dragging New session out opens a fresh session in a pop-out window that holds several sessions side by side; + in a pane adds another, and a thread, New session or pane grip dragged onto a pane edge splits the window there; a pane's grip moves it within the window, to another pop-out, back to the main window or out to a window of its own. While a drag is outside the window, the desktop host shows a chip beside the cursor, and on Windows opens the pop-outs when the drag is held over the app's taskbar button.
 
 ```
 apps/web/src/threadPopoutActions.ts
@@ -435,6 +446,10 @@ scripts/sync-upstream.ts
 scripts/sync-upstream.test.ts
 scripts/fork-ledger-check.ts
 scripts/fork-ledger-check.test.ts
+scripts/fork-guard.ts
+scripts/fork-guard.test.ts
+.vite-hooks/pre-push
+AGENTS.md
 scripts/build-desktop-artifact.ts
 scripts/build-desktop-artifact.test.ts
 apps/web/src/components/settings/SettingsPanels.tsx

@@ -121,6 +121,8 @@ function main() {
   if (!beta) run("git", ["push", "--dry-run", "origin", "HEAD:main"]);
   // The ledger lists every file this fork changed; the check prints what is missing on stderr.
   run(process.execPath, ["scripts/fork-ledger-check.ts"]);
+  // Also covers a merge made on GitHub or pushed without the hook.
+  if (tag) run(process.execPath, ["scripts/fork-guard.ts", `${tag}..HEAD`]);
 
   for (const file of VERSIONED_PACKAGES) setPackageVersion(file, version);
 
@@ -146,6 +148,7 @@ function main() {
       ],
       buildEnv,
     );
+    run(process.execPath, ["scripts/brand-output.ts", "--check"]);
   } catch (error) {
     run("git", ["checkout", "--", ...VERSIONED_PACKAGES]);
     throw error;

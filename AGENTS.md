@@ -1,5 +1,13 @@
 # T3 Code
 
+## This repository is Biscuit Code, a fork
+
+Biscuit Code merges upstream T3 Code every day. [FORK.md](FORK.md) lists every fork change and why it exists. These rules come before the rest of this file:
+
+- **Fork changes survive every merge.** Merge upstream only with `node scripts/sync-upstream.ts`. On a conflict keep both sides: upstream's change and the fork's feature, rebuilt on upstream's new code when needed. `scripts/fork-guard.ts` fails the sync, the push and the release when a merge lost a fork change, also for a merge made by hand. Never skip it with `--no-verify`. Drop a fork change only when upstream's code really replaces it, and give the reason it asks for.
+- **A new fork change** goes in FORK.md, in its area with the reason, and gets a test when losing it in a merge would hurt.
+- **The app is called Biscuit Code.** Leave "T3 Code" in upstream's source: the installer build renames it (`scripts/brand-output.ts`). In text you add for the fork, write Biscuit Code. Do not rename identifiers, `t3_*` tools, `.t3` folders or `T3CODE_*` variables: saved data and upstream merges depend on them.
+
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
 
 You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
