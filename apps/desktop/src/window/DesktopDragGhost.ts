@@ -64,10 +64,14 @@ const ghostUrl = (label: string) =>
 /**
  * A chip beside the cursor while a drag is outside the app's windows; `null` removes it. Called on
  * every pointer move (a timer here ticks every 16 or 31 ms on Windows and looks choppy). It reads
- * the cursor itself because the page's screen point is off in a zoomed window.
+ * the cursor itself, and returns it, because the page's screen point is off in a zoomed window and
+ * on a display with another scale.
  */
-export function setDragGhost(label: string | null): void {
-  if (label === null) return hide();
+export function setDragGhost(label: string | null): Electron.Point | null {
+  if (label === null) {
+    hide();
+    return null;
+  }
   const at = Electron.screen.getCursorScreenPoint();
   lastPoint = at;
   if (expiry !== null) clearTimeout(expiry);
@@ -78,7 +82,7 @@ export function setDragGhost(label: string | null): void {
       void ghost.loadURL(ghostUrl(label));
     }
     place(ghost, at);
-    return;
+    return at;
   }
   const window = new Electron.BrowserWindow({
     ...SIZE,
@@ -106,4 +110,5 @@ export function setDragGhost(label: string | null): void {
     window.showInactive();
   });
   void window.loadURL(ghostUrl(label));
+  return at;
 }

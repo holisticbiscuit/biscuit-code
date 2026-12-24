@@ -14,11 +14,20 @@ const GET_NAME_SLOT = 10;
 const POINTER_BYTES = 8;
 
 const popouts = new Set<Electron.BrowserWindow>();
+let mainWindow: Electron.BrowserWindow | null = null;
 
 /** Lets a drag held over the app's taskbar button open this window, as Windows does for files. */
-export function openFromTaskbarDuringDrag(popout: Electron.BrowserWindow): void {
-  popouts.add(popout);
-  popout.once("closed", () => popouts.delete(popout));
+export function openFromTaskbarDuringDrag(
+  window: Electron.BrowserWindow,
+  role: "main" | "popout",
+): void {
+  if (role === "main") {
+    mainWindow = window;
+    window.once("closed", () => (mainWindow = null));
+    return;
+  }
+  popouts.add(window);
+  window.once("closed", () => popouts.delete(window));
 }
 
 /**
@@ -96,8 +105,8 @@ async function bindTaskbarButtonReader(): Promise<() => string | null> {
 let taskbarButtonReader: ReturnType<typeof bindTaskbarButtonReader> | null = null;
 
 /**
- * While a drag is outside the app's windows, opens its pop-outs once the pointer stays on the
- * app's taskbar button. The drag is a captured pointer rather than a Windows drag, so the taskbar
+ * While a drag is outside the window it started in, opens the app's windows once the pointer
+ * stays on the app's taskbar button. The drag is a captured pointer rather than a Windows drag, so the taskbar
  * does not do this itself. Returns the stop.
  */
 export function watchTaskbarDuringDrag(): () => void {
@@ -111,14 +120,15 @@ export function watchTaskbarDuringDrag(): () => void {
   let held = 0;
   const timer = setInterval(() => {
     const name = readButtonName?.() ?? null;
-    const hovered = name === null ? [] : windowsOfTaskbarButton(name, [...popouts]);
+    const windows = [...popouts, ...(mainWindow ? [mainWindow] : [])];
+    const hovered = name === null ? [] : windowsOfTaskbarButton(name, windows);
     held = hovered.length === 0 ? 0 : held + 1;
     if (held !== HOLD_POLLS) return;
-    // A drop goes to the first pop-out under the pointer, so that one is raised last.
-    for (const popout of hovered.toReversed()) {
+    // A drop goes to the first window under the pointer, so that one is raised last.
+    for (const window of hovered.toReversed()) {
       // `restore` would activate the window, which ends the drag.
-      if (popout.isMinimized()) popout.showInactive();
-      popout.moveTop();
+      if (window.isMinimized()) window.showInactive();
+      window.moveTop();
     }
   }, POLL_MS);
   return () => clearInterval(timer);

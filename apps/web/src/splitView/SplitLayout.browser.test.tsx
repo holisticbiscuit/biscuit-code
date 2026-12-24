@@ -576,3 +576,117 @@ it("a project picked in a split pane changes that pane, not the pane already on 
   expect(router.history.location.pathname).toBe(`/draft/${picked.draftId}`);
   expect(useSplitViewStore.getState().layout).toEqual(layout);
 });
+
+const popoutOf = (threadId: string) =>
+  useThreadPopoutStore.getState().popouts.find((popout) => popout.threadRef.threadId === threadId);
+
+/** Opens each group of threads as one pop-out window, each on a screen of its own. */
+async function openPopouts(...windows: ReadonlyArray<ReadonlyArray<string>>) {
+  for (const [index, [first, ...rest]] of windows.entries()) {
+    const refOf = (id: string) => scopeThreadRef(ENVIRONMENT_ID, ThreadId.make(id));
+    await openThreadPopout(refOf(first!), () => import("~/components/threadPopoutChat"));
+    const { name, window: view } = popoutOf(first!)!;
+    Object.defineProperty(view, "screenX", { value: window.screenX + 10_000 * (index + 1) });
+    for (const id of rest) addThreadToPopoutWindow(name, refOf(id));
+  }
+}
+
+/** Drags a pop-out pane's handle to a point of a window's page, where null is empty desktop. */
+async function dragPane(threadId: string, to: { view: Window; x: number; y: number } | null) {
+  const { window: view, key } = popoutOf(threadId)!;
+  const handle = await vi.waitFor(() => {
+    const found = view.document.querySelector<HTMLElement>(
+      `[data-popout-pane="${key}"] button[aria-label="Drag to move the pane"]`,
+    );
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  handle.setPointerCapture = () => {};
+  handle.hasPointerCapture = () => true;
+  const frame = (of: Window) => {
+    const left = (of.outerWidth - of.innerWidth) / 2;
+    return { x: of.screenX + left, y: of.screenY + of.outerHeight - of.innerHeight - left };
+  };
+  const init = {
+    bubbles: true,
+    clientX: to ? to.x + frame(to.view).x - frame(view).x : -50_000,
+    clientY: to ? to.y + frame(to.view).y - frame(view).y : 0,
+  };
+  handle.dispatchEvent(new PointerEvent("pointermove", init));
+  handle.dispatchEvent(new PointerEvent("pointerup", init));
+}
+
+const rightEdge = (view: Window, pane: Element) => {
+  pane.scrollIntoView({ block: "center" });
+  const rect = pane.getBoundingClientRect();
+  const y = Math.min(rect.top + rect.height / 2, view.innerHeight / 2);
+  return { view, x: rect.right - 4, y };
+};
+
+const windowsOf = () => {
+  const windows = new Map<string, string[]>();
+  for (const { name, threadRef } of useThreadPopoutStore.getState().popouts)
+    windows.set(name, [...(windows.get(name) ?? []), threadRef.threadId]);
+  return [...windows.values()];
+};
+
+const threads = () => ["a", "b", "c", "d"].map((id) => threadWithHistory(`thread-${id}`, 1));
+
+it("a pop-out's only session drags beside a pane of the main window", async () => {
+  const { app, router } = await openSplit({
+    threads: threads(),
+    layout: twoPaneLayout(0),
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  await openPopouts(["thread-c"]);
+
+  await dragPane("thread-c", rightEdge(window, paneElement("pane-1")!));
+
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf("thread-c")));
+  const targets = useSplitViewStore.getState().layout.columns.map((c) => c.panes[0]!.target);
+  expect(targets).toEqual([server("thread-a"), server("thread-b"), server("thread-c")]);
+  expect(windowsOf()).toEqual([]);
+});
+
+it("a pop-out dropped on the main window away from any pane returns there", async () => {
+  const { app, router } = await openSplit({
+    threads: threads(),
+    layout: EMPTY_LAYOUT,
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  await openPopouts(["thread-c"]);
+  const composer = document.querySelector<HTMLElement>("[data-thread-context-drop]")!;
+  composer.scrollIntoView({ block: "center" });
+  const rect = composer.getBoundingClientRect();
+
+  await dragPane("thread-c", { view: window, x: rect.left + rect.width / 2, y: rect.top + 5 });
+
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf("thread-c")));
+  expect(windowsOf()).toEqual([]);
+});
+
+it("a session drags from one pop-out window to another, and out to its own", async () => {
+  const { app, router } = await openSplit({
+    threads: threads(),
+    layout: EMPTY_LAYOUT,
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  await openPopouts(["thread-b", "thread-c"], ["thread-d"]);
+  const other = popoutOf("thread-d")!;
+  const pane = () => other.window.document.querySelector(`[data-popout-pane="${other.key}"]`)!;
+  await vi.waitFor(() => expect(pane()).not.toBeNull());
+
+  await dragPane("thread-c", rightEdge(other.window, pane()));
+  expect(windowsOf()).toEqual([["thread-b"], ["thread-d", "thread-c"]]);
+
+  // The last session of a window takes the window with it.
+  await dragPane("thread-b", rightEdge(other.window, pane()));
+  expect(windowsOf()).toEqual([["thread-d", "thread-c", "thread-b"]]);
+
+  await dragPane("thread-c", null);
+  await vi.waitFor(() => expect(windowsOf()).toEqual([["thread-d", "thread-b"], ["thread-c"]]));
+  expect(router.history.location.pathname).toBe(pathOf("thread-a"));
+});

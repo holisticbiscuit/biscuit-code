@@ -1053,6 +1053,7 @@ export const make = Effect.gen(function* () {
         void runPromise(electronApp.quit);
       },
     });
+    if (environment.platform === "win32") openFromTaskbarDuringDrag(window, "main");
     window.webContents.on("did-create-window", (popout, { frameName }) => {
       threadPopouts.set(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
@@ -1087,7 +1088,7 @@ export const make = Effect.gen(function* () {
         popout.on("maximize", readPopoutState);
         popout.on("unmaximize", readPopoutState);
         returnToDisplayAfterRestore(popout, readPopoutState);
-        openFromTaskbarDuringDrag(popout);
+        openFromTaskbarDuringDrag(popout, "popout");
       }
       popout.webContents.setWindowOpenHandler(openWebLink);
       // A focused pop-out must not let the quit shortcut skip its confirmation.

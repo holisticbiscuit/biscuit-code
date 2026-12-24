@@ -6,6 +6,7 @@ import type { DraftId } from "../composerDraftStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import {
   dropSplitDrag,
+  movePaneOutOfPopout,
   moveSplitDrag,
   resolveDropSide,
   screenPointOutsideWindow,
@@ -147,6 +148,20 @@ describe("screenPointOutsideWindow", () => {
 
   it("gives the screen point past the right edge", () => {
     expect(screenPointOutsideWindow({ x: 1000, y: 400 })).toEqual({ screenX: 1106, screenY: 450 });
+  });
+
+  it("counts from the desktop host's cursor, which knows the scale of the other display", async () => {
+    const setDragGhost = vi.fn().mockResolvedValue({ x: 697, y: 979 });
+    vi.stubGlobal("window", {
+      ...window,
+      desktopBridge: { setDragGhost, getWindowZoomFactor: () => 1 },
+    });
+    const outside = { x: 1500, y: 1400 };
+    const threadRef = scopeThreadRef(env, ThreadId.make("x"));
+    const from = { view: window, point: outside };
+    movePaneOutOfPopout(from, screenPointOutsideWindow(outside)!, threadRef, "Thread");
+    await setDragGhost.mock.results[0]!.value;
+    expect(screenPointOutsideWindow({ x: 1510, y: 1395 })).toEqual({ screenX: 707, screenY: 974 });
   });
 
   it("gives the screen point past the left edge", () => {

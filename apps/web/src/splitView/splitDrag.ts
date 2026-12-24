@@ -12,6 +12,7 @@ import {
 } from "../threadPopoutStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import {
+  appendColumn,
   canInsert,
   type DropSide,
   findPane,
@@ -22,7 +23,7 @@ import {
   type SplitLayout,
   targetKey,
 } from "./splitLayout";
-import { useSplitViewStore } from "./splitViewStore";
+import { type OpenAt, useSplitViewStore } from "./splitViewStore";
 
 const EDGE_FRACTION = 0.25;
 const DRAG_THRESHOLD_PX = 5;
@@ -148,11 +149,23 @@ let ghostLabel: string | null = null;
  * The desktop host draws the drag chip beside the cursor outside the window, where the page cannot.
  * Every move outside is sent, so the chip moves with pointer events like the in-window one.
  */
-function syncDragGhost(label: string | null) {
+function syncDragGhost(label: string | null, from?: { view: Window; point: Point }) {
   if (label === null && ghostLabel === null) return;
   ghostLabel = label;
-  void window.desktopBridge?.setDragGhost?.({ label }).catch(() => undefined);
+  void window.desktopBridge?.setDragGhost?.({ label }).then(
+    (cursor) => {
+      if (cursor && from) hostCursor = { ...from, screenX: cursor.x, screenY: cursor.y };
+    },
+    () => undefined,
+  );
 }
+
+type Point = { readonly x: number; readonly y: number };
+
+/** Where the desktop host saw the cursor for the drag's last move outside its window. */
+let hostCursor: (ScreenPoint & { readonly view: Window; readonly point: Point }) | null = null;
+// A move further than this from the last answer is another drag, or one the host has not seen.
+const HOST_CURSOR_REACH_PX = 200;
 
 /** `label` names the dragged item in the chip shown once the pointer leaves the window. */
 export function moveSplitDrag(
@@ -163,40 +176,76 @@ export function moveSplitDrag(
   const zone = resolveZone(point, item);
   if (!zone) return previewPopoutDrop(point, item, label);
   syncDragGhost(null);
-  previewStore.set({
-    paneId: zone.paneId,
-    side: zone.side,
-    rect: {
-      left: zone.rect.left,
-      top: zone.rect.top,
-      width: zone.rect.width,
-      height: zone.rect.height,
-    },
-  });
+  previewStore.set(preview(zone));
   return true;
 }
+
+const preview = ({
+  paneId,
+  side,
+  rect: { left, top, width, height },
+}: NonNullable<ReturnType<typeof resolveZone>>): SplitDropPreview => ({
+  paneId,
+  side,
+  rect: { left, top, width, height },
+});
 
 /**
  * The pop-out window pane under a point on the screen, and the side of it the point is on. A
  * thread that already has a window raises that window instead.
  */
 export function popoutDropZoneAt(at: ScreenPoint, item: SplitDragItem): PopoutDropZone | null {
-  const { popouts, layouts } = useThreadPopoutStore.getState();
   if (item.kind === "thread" && isThreadPoppedOut(item.threadRef)) return null;
-  const zoom = appZoom();
+  return popoutZoneAt(at) ?? null;
+}
+
+/** Undefined when no pop-out window is there; null when one is, but takes no pane at that spot. */
+function popoutZoneAt(at: ScreenPoint, except?: Window): PopoutDropZone | null | undefined {
+  const { popouts, layouts } = useThreadPopoutStore.getState();
   for (const name of new Set(popouts.map((popout) => popout.name))) {
     const view = popouts.find((popout) => popout.name === name)?.window;
     const layout = layouts[name];
-    if (!view || view.closed || !layout) continue;
-    const frame = windowFrame(view, zoom);
-    const x = (at.screenX - view.screenX - frame.left) / zoom;
-    const y = (at.screenY - view.screenY - frame.top) / zoom;
-    if (x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight) continue;
-    const zone = popoutPaneZone(view, { x, y });
-    if (!zone) return null;
-    return canInsert(layout, zone.paneId, zone.side) ? { name, ...zone } : null;
+    if (!view || view === except || view.closed || !layout) continue;
+    const point = pointInWindow(view, at);
+    if (!point) continue;
+    const zone = popoutPaneZone(view, point);
+    return zone && canInsert(layout, zone.paneId, zone.side) ? { name, ...zone } : null;
   }
-  return null;
+  return undefined;
+}
+
+export type PaneMove =
+  | { readonly to: "popout"; readonly zone: PopoutDropZone }
+  /** Without `at`, the main window goes to the thread, as it does for a click in the sidebar. */
+  | { readonly to: "main"; readonly at?: OpenAt }
+  | { readonly to: "none" };
+
+/**
+ * Where a pane dragged out of its pop-out window lands: beside a pane of another pop-out or of the
+ * main window, or back in the main window when dropped elsewhere on it. Null where there is no
+ * window of the app. The drag preview follows.
+ */
+export function movePaneOutOfPopout(
+  from: { readonly view: Window; readonly point: Point },
+  at: ScreenPoint,
+  threadRef: ScopedThreadRef,
+  label: string,
+): PaneMove | null {
+  syncDragGhost(label, from);
+  const popoutZone = popoutZoneAt(at, from.view);
+  if (popoutZone !== undefined) {
+    previewStore.set(popoutZone && { ...popoutZone, windowName: popoutZone.name });
+    return popoutZone ? { to: "popout", zone: popoutZone } : { to: "none" };
+  }
+  const point = pointInWindow(window, at);
+  const zone = point && resolveZone(point, { kind: "thread", threadRef });
+  previewStore.set(zone && preview(zone));
+  if (zone) return { to: "main", at: zone.at };
+  if (!point) return null;
+  const { layout } = useSplitViewStore.getState();
+  if (!isSplit(layout)) return { to: "main" };
+  // Going to the thread would replace the one in the active pane, so it gets a pane of its own.
+  return appendColumn(layout, null, "") ? { to: "main", at: "append" } : { to: "none" };
 }
 
 function popoutPaneZone(
@@ -222,6 +271,7 @@ export function movePopoutPaneDrag(
   point: { x: number; y: number },
   paneId: string,
 ): { readonly name: string; readonly layout: SplitLayout } | null {
+  syncDragGhost(null);
   const { popouts, layouts } = useThreadPopoutStore.getState();
   const name = popouts.find((popout) => popout.window === view)?.name;
   const layout = name === undefined ? undefined : layouts[name];
@@ -245,7 +295,8 @@ export function previewPopoutDrop(
   label?: string,
 ): boolean {
   const outside = threadPopoutsSupported ? screenPointOutsideWindow(point) : null;
-  syncDragGhost(label !== undefined && outside ? label : null);
+  if (label !== undefined && outside) syncDragGhost(label, { view: window, point });
+  else syncDragGhost(null);
   const zone = outside ? popoutDropZoneAt(outside, item) : null;
   previewStore.set(
     zone && { windowName: zone.name, paneId: zone.paneId, side: zone.side, rect: zone.rect },
@@ -263,16 +314,36 @@ function windowFrame(view: Window, zoom: number): { left: number; top: number } 
   return { left, top: view.outerHeight - view.innerHeight * zoom - left };
 }
 
+/** The point of the window's page under a point on the screen; null when that is outside it. */
+function pointInWindow(view: Window, at: ScreenPoint): { x: number; y: number } | null {
+  const zoom = appZoom();
+  const frame = windowFrame(view, zoom);
+  const x = (at.screenX - view.screenX - frame.left) / zoom;
+  const y = (at.screenY - view.screenY - frame.top) / zoom;
+  return x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight ? null : { x, y };
+}
+
 /** Null while the pointer is inside the window; otherwise where it is on the screen. */
-export function screenPointOutsideWindow(point: { x: number; y: number }): ScreenPoint | null {
+export function screenPointOutsideWindow(
+  point: { x: number; y: number },
+  view: Window = window,
+): ScreenPoint | null {
   const inside =
-    point.x >= 0 && point.x < window.innerWidth && point.y >= 0 && point.y < window.innerHeight;
+    point.x >= 0 && point.x < view.innerWidth && point.y >= 0 && point.y < view.innerHeight;
   if (inside) return null;
   const zoom = appZoom();
-  const frame = windowFrame(window, zoom);
+  // The page counts on in its own display's scale, which is wrong by hundreds of pixels on a
+  // display with another one. The host's last answer is right, so count from there.
+  if (hostCursor?.view === view) {
+    const x = point.x - hostCursor.point.x;
+    const y = point.y - hostCursor.point.y;
+    if (Math.hypot(x, y) < HOST_CURSOR_REACH_PX)
+      return { screenX: hostCursor.screenX + x * zoom, screenY: hostCursor.screenY + y * zoom };
+  }
+  const frame = windowFrame(view, zoom);
   return {
-    screenX: window.screenX + frame.left + point.x * zoom,
-    screenY: window.screenY + frame.top + point.y * zoom,
+    screenX: view.screenX + frame.left + point.x * zoom,
+    screenY: view.screenY + frame.top + point.y * zoom,
   };
 }
 

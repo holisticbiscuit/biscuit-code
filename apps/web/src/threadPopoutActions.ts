@@ -8,8 +8,10 @@ import { toastManager } from "./components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "./composerDraftStore";
 import type { NewThreadHandler } from "./hooks/useHandleNewThread";
 import { useOwnerWindow } from "./lib/ownerWindow";
-import { popoutDropZoneAt } from "./splitView/splitDrag";
+import { navigateToTarget } from "./splitView/navigateToTarget";
+import { type PaneMove, popoutDropZoneAt } from "./splitView/splitDrag";
 import { SplitPaneContext } from "./splitView/splitPaneContext";
+import { useSplitViewStore } from "./splitView/splitViewStore";
 import {
   addThreadToPopoutWindow,
   closeThreadPopout,
@@ -19,7 +21,7 @@ import {
   type ScreenPoint,
   useThreadPopoutStore,
 } from "./threadPopoutStore";
-import { buildThreadRouteParams } from "./threadRoutes";
+import { buildThreadRouteParams, type ThreadRouteTarget } from "./threadRoutes";
 
 /** Opens the thread in its own window. A failure leaves the thread where it is and says so. */
 export function popOutThread(threadRef: ScopedThreadRef, m: M, at?: ScreenPoint): void {
@@ -49,6 +51,28 @@ export function dropThreadOutside(threadRef: ScopedThreadRef, m: M, at: ScreenPo
     return;
   }
   popOutThread(threadRef, m, at);
+}
+
+/** Moves a pane dragged out of its pop-out window to where `movePaneOutOfPopout` said it lands. */
+export function dropPaneOutOfPopout(
+  threadRef: ScopedThreadRef,
+  move: PaneMove,
+  navigate: ReturnType<typeof useNavigate>,
+): void {
+  if (move.to === "none") return;
+  const draftId = useComposerDraftStore.getState().getDraftIdByRef(threadRef);
+  // The thread leaves its window first: the main window closes a pane whose thread has its own.
+  closeThreadPopout(threadRef);
+  if (move.to === "popout") {
+    addThreadToPopoutWindow(move.zone.name, threadRef, move.zone);
+    revealThreadPopout(threadRef);
+    return;
+  }
+  const target: ThreadRouteTarget =
+    draftId === null ? { kind: "server", threadRef } : { kind: "draft", draftId };
+  if (move.at) useSplitViewStore.getState().openAt(move.at, target);
+  // A pop-out's router also brings the main window to the front.
+  void navigateToTarget(navigate, target);
 }
 
 /**
