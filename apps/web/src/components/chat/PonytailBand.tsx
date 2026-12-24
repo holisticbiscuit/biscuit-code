@@ -103,7 +103,8 @@ export function PonytailBand(props: {
     <span
       data-ponytail-band
       data-composer-header-item
-      className="flex min-w-0 items-center gap-0.5 tabular-nums"
+      // Its buttons cannot shrink, so the chip beside it gives way instead.
+      className="flex shrink-0 items-center gap-0.5 tabular-nums"
     >
       <Popover>
         <PopoverTrigger render={<Button variant="ghost-muted" size="micro" className="min-w-0" />}>
