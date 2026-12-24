@@ -1,11 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   PonytailLevel,
-  type EnvironmentId,
   type PonytailBand as PonytailBandSnapshot,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ponytail";
 import { part, plural, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 

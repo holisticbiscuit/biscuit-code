@@ -1,7 +1,8 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationV2ConversationMessage, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { part as gtPart, plural, useGT } from "gt-react";
 import { HistoryIcon, XIcon } from "lucide-react";

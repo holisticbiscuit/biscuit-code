@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  ProjectGraphifyStatusResult,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectGraphifyStatusResult } from "@t3tools/contracts/project";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 

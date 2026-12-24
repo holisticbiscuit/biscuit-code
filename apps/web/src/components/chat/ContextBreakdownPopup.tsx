@@ -3,15 +3,14 @@ import {
   keptProviderTurns,
   latestProviderTurnTokenUsage,
 } from "@t3tools/client-runtime/state/context-window";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageWindow,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { remainingPercent, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";

@@ -1,4 +1,4 @@
-import type { SessionTemplate } from "@t3tools/contracts";
+import type { SessionTemplate } from "@t3tools/contracts/settings";
 import { T, useGT } from "gt-react";
 import { BookmarkPlusIcon, ChevronDownIcon, Trash2Icon } from "lucide-react";
 import { useId, useRef, useState } from "react";

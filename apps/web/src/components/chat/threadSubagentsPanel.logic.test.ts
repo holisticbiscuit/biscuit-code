@@ -1,4 +1,5 @@
-import { ProviderInstanceId, type OrchestrationV2TurnItemStatus } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { subagentMarkState } from "./threadSubagentsPanel.logic";

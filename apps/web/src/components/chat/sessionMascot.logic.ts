@@ -1,6 +1,6 @@
 export type MascotMood = "idle" | "working" | "done" | "error";
 
-import type { OrchestrationV2RunStatus } from "@t3tools/contracts";
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
 
 export function mascotMood(
   status: OrchestrationV2RunStatus | "idle" | null | undefined,

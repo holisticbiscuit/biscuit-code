@@ -1,4 +1,4 @@
-import { AuthDiagnosticsReadScope } from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadToolOverrides } from "@t3tools/contracts";
+import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 

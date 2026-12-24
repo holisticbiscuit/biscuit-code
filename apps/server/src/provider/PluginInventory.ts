@@ -1,14 +1,15 @@
 import {
-  ClaudeSettings,
-  CodexSettings,
   PluginInventoryError,
   type PluginProvider,
   type PluginRecord,
-  ProviderDriverKind,
-  ProviderInstanceId,
+} from "@t3tools/contracts/agentTools";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  ClaudeSettings,
+  CodexSettings,
   resolveProviderInstanceEnabled,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -23,7 +24,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as Settings from "../serverSettings.ts";
 import { resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";

@@ -83,14 +83,14 @@ apps/web/src/components/chat/PanelLayoutControls.tsx
 
 ## Ponytail band and Ricey toggle
 
-Why: Claude threads show a compact ponytail band (level switch, session cost, agent time and reuse) in a thin header row inside the composer, and Ricey is off by default with a switch in Appearance (PR #1).
+Why: Claude threads show a compact ponytail band (level switch, session cost, agent time and reuse) in a thin header row inside the composer, and Ricey is off by default with a switch in Appearance (PR #1). The contracts package exports the band's schemas as `@t3tools/contracts/ponytail`.
 
 ```
 apps/server/src/ponytail/**
 apps/server/src/usage/UsageService.ts
 apps/web/src/components/chat/PonytailBand.tsx
 apps/web/src/components/settings/AppearanceSettingsPanel.tsx
-packages/contracts/src/index.ts
+packages/contracts/package.json
 packages/contracts/src/ponytail.ts
 third-party-licenses.config.json
 ```

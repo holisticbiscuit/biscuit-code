@@ -1,9 +1,8 @@
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   ProjectGraphifyQueryResult,
   ProjectGraphifyStatusResult,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/project";
 import { formatGraphContext } from "@t3tools/shared/graphifyContext";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

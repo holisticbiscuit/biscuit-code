@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ServerProvider, SessionTemplate } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { SessionTemplate } from "@t3tools/contracts/settings";
 
 import {
   useComposerDraftStore,

@@ -1,4 +1,5 @@
-import type { OrchestrationV2TurnItemStatus, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
 
 import { useQuietThreadShell } from "~/state/entities";
 

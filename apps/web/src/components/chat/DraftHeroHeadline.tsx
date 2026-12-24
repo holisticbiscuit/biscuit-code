@@ -1,6 +1,6 @@
 import type { DraftId } from "~/composerDraftStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { T, useGT, Var } from "gt-react";
 import { ListTreeIcon } from "lucide-react";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";

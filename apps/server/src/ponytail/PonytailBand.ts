@@ -2,7 +2,7 @@ import {
   PonytailLevel,
   type PonytailBand as PonytailBandSnapshot,
   type PonytailBandInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ponytail";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
