@@ -111,7 +111,7 @@ apps/web/src/speech/voiceInputSession.ts
 
 ## Pop-outs
 
-Why: drag a sidebar thread or a split pane out of the window into its own window, placed at the cursor on that display. Dragging New session out opens a fresh session in a pop-out window that holds several sessions side by side; + in a pane adds another, and a thread, New session or pane grip dragged onto a pane edge splits the window there; a pane's grip moves it within the window. While a drag is outside the window, the desktop host shows a chip beside the cursor.
+Why: drag a sidebar thread or a split pane out of the window into its own window, placed at the cursor on that display. Dragging New session out opens a fresh session in a pop-out window that holds several sessions side by side; + in a pane adds another, and a thread, New session or pane grip dragged onto a pane edge splits the window there; a pane's grip moves it within the window. While a drag is outside the window, the desktop host shows a chip beside the cursor, and on Windows opens the pop-outs when the drag is held over the app's taskbar button.
 
 ```
 apps/web/src/threadPopoutActions.ts
@@ -127,6 +127,8 @@ apps/desktop/src/window/DesktopWindow.ts
 apps/desktop/src/window/DesktopWindow.test.ts
 apps/desktop/src/window/DesktopDragGhost.ts
 apps/desktop/src/window/DesktopDragGhost.test.ts
+apps/desktop/src/window/DesktopTaskbarHover.ts
+apps/desktop/src/window/DesktopTaskbarHover.test.ts
 apps/desktop/src/ipc/methods/dragGhost.ts
 apps/web/src/appInit.tsx
 apps/web/src/components/DialogWindow.tsx

@@ -4,6 +4,7 @@ import { type PointerEvent, use } from "react";
 
 import { Button } from "../components/ui/button";
 import { useOwnerWindow } from "../lib/ownerWindow";
+import { readThreadShell } from "../state/entities";
 import {
   setPopoutWindowLayout,
   threadPopoutsSupported,
@@ -49,7 +50,11 @@ export function SplitPaneDragHandle() {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
         if (!inMainWindow) move(event);
         else
-          previewPopoutDrop({ x: event.clientX, y: event.clientY }, { kind: "thread", threadRef });
+          previewPopoutDrop(
+            { x: event.clientX, y: event.clientY },
+            { kind: "thread", threadRef },
+            readThreadShell(threadRef)?.title.trim() || gt`Thread`,
+          );
       }}
       onPointerUp={(event) => {
         if (!inMainWindow) {

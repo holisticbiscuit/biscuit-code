@@ -160,10 +160,9 @@ export function moveSplitDrag(
   item: SplitDragItem,
   label?: string,
 ): boolean {
-  const outsideWindow = threadPopoutsSupported && screenPointOutsideWindow(point) !== null;
-  syncDragGhost(label !== undefined && outsideWindow ? label : null);
   const zone = resolveZone(point, item);
-  if (!zone) return previewPopoutDrop(point, item);
+  if (!zone) return previewPopoutDrop(point, item, label);
+  syncDragGhost(null);
   previewStore.set({
     paneId: zone.paneId,
     side: zone.side,
@@ -236,9 +235,17 @@ export function movePopoutPaneDrag(
   return name !== undefined && moved ? { name, layout: moved } : null;
 }
 
-/** Shows where a drag that left the main window would land in a pop-out window, if anywhere. */
-export function previewPopoutDrop(point: { x: number; y: number }, item: SplitDragItem): boolean {
+/**
+ * Shows where a drag that left the main window would land in a pop-out window, if anywhere. With a
+ * `label` the desktop host shows the chip, and opens a pop-out held over on the Windows taskbar.
+ */
+export function previewPopoutDrop(
+  point: { x: number; y: number },
+  item: SplitDragItem,
+  label?: string,
+): boolean {
   const outside = threadPopoutsSupported ? screenPointOutsideWindow(point) : null;
+  syncDragGhost(label !== undefined && outside ? label : null);
   const zone = outside ? popoutDropZoneAt(outside, item) : null;
   previewStore.set(
     zone && { windowName: zone.name, paneId: zone.paneId, side: zone.side, rect: zone.rect },

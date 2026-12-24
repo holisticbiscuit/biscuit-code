@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/global-timers -- The chip's expiry runs at Electron callback boundaries outside any Effect fiber.
 import * as Electron from "electron";
 
+import { watchTaskbarDuringDrag } from "./DesktopTaskbarHover.ts";
+
 // The pointer sits on the chip's top-left corner, like the in-window drag chip (12 px off).
 const CURSOR_OFFSET = { x: 12, y: 12 };
 const SIZE = { width: 280, height: 40 };
@@ -12,6 +14,7 @@ let ghost: Electron.BrowserWindow | null = null;
 let shownLabel: string | null = null;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 let lastPoint: Electron.Point | null = null;
+let stopWatchingTaskbar: (() => void) | null = null;
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -48,6 +51,8 @@ function hide() {
   expiry = null;
   shownLabel = null;
   lastPoint = null;
+  stopWatchingTaskbar?.();
+  stopWatchingTaskbar = null;
   // A fresh window per drag, so nothing hidden lingers and keeps the app from quitting.
   if (ghost !== null && !ghost.isDestroyed()) ghost.destroy();
   ghost = null;
@@ -93,6 +98,8 @@ export function setDragGhost(label: string | null): void {
   window.setAlwaysOnTop(true, "pop-up-menu");
   ghost = window;
   shownLabel = label;
+  stopWatchingTaskbar?.();
+  stopWatchingTaskbar = watchTaskbarDuringDrag();
   window.webContents.once("did-finish-load", () => {
     if (ghost !== window || window.isDestroyed()) return;
     if (lastPoint !== null) place(window, lastPoint);
