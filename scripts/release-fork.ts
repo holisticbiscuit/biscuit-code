@@ -54,6 +54,10 @@ export function betaVersion(next: string, date: string, existingTags: ReadonlyAr
   return `${prefix}${Math.max(0, ...taken) + 1}`;
 }
 
+/** One argument of a printed command: single quotes are literal in bash and in PowerShell. */
+export const shellQuote = (arg: string) =>
+  /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
+
 const root = NodePath.resolve(import.meta.dirname, "..");
 
 function run(command: string, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv): string {
@@ -132,6 +136,8 @@ function main() {
     T3CODE_DESKTOP_UPDATE_REPOSITORY: REPO,
   };
   delete buildEnv.GITHUB_REPOSITORY;
+  const installer = `release/Biscuit-Code-${version}-x64.exe`;
+  const assets = [installer, `${installer}.blockmap`, `release/${beta ? "nightly" : "latest"}.yml`];
   try {
     run(
       process.execPath,
@@ -149,29 +155,24 @@ function main() {
       buildEnv,
     );
     run(process.execPath, ["scripts/brand-output.ts", "--check"]);
+    for (const asset of assets) {
+      if (!NodeFS.existsSync(NodePath.join(root, asset))) {
+        throw new Error(`The build did not produce ${asset}.`);
+      }
+    }
+    // In here, so a commit that a hook or signing refuses does not leave the bump behind.
+    if (!beta) {
+      run("git", ["commit", "-m", `chore(release): v${version}`, "--", ...VERSIONED_PACKAGES]);
+    }
   } catch (error) {
     run("git", ["checkout", "--", ...VERSIONED_PACKAGES]);
     throw error;
   }
 
-  const installer = `release/Biscuit-Code-${version}-x64.exe`;
-  const assets = [installer, `${installer}.blockmap`, `release/${beta ? "nightly" : "latest"}.yml`];
-  for (const asset of assets) {
-    if (!NodeFS.existsSync(NodePath.join(root, asset))) {
-      run("git", ["checkout", "--", ...VERSIONED_PACKAGES]);
-      throw new Error(`The build did not produce ${asset}.`);
-    }
-  }
-
   const newTag = beta ? betaTag(version) : `${TAG_PREFIX}${version}`;
-  if (beta) {
-    // The version bump stays out of main: betas must not count as stable releases.
-    run("git", ["checkout", "--", ...VERSIONED_PACKAGES]);
-    run("git", ["tag", newTag]);
-  } else {
-    run("git", ["commit", "-m", `chore(release): v${version}`, "--", ...VERSIONED_PACKAGES]);
-    run("git", ["tag", newTag]);
-  }
+  // The version bump stays out of main: betas must not count as stable releases.
+  if (beta) run("git", ["checkout", "--", ...VERSIONED_PACKAGES]);
+  run("git", ["tag", newTag]);
   try {
     run(
       "git",
@@ -186,6 +187,10 @@ function main() {
 
   const notes =
     titles.length > 0 ? titles.map((title) => `- ${title}`).join("\n") : "First release.";
+  // Notes in a file and full paths: the retry command below then works in any shell and folder,
+  // whatever the commit titles hold.
+  const notesFile = NodePath.join(root, "release/release-notes.md");
+  NodeFS.writeFileSync(notesFile, notes);
   const publish = [
     "release",
     "create",
@@ -194,16 +199,16 @@ function main() {
     REPO,
     "--title",
     `Biscuit Code v${version}${beta ? " (beta)" : ""}`,
-    "--notes",
-    notes,
+    "--notes-file",
+    notesFile,
     beta ? "--prerelease" : "--latest",
-    ...assets,
+    ...assets.map((asset) => NodePath.join(root, asset)),
   ];
   try {
     run("gh", publish);
   } catch (error) {
     console.error(
-      `Pushed ${newTag}, but publishing failed. Retry with:\n  gh ${publish.map((arg) => JSON.stringify(arg)).join(" ")}`,
+      `Pushed ${newTag}, but publishing failed. Retry with:\n  gh ${publish.map(shellQuote).join(" ")}`,
     );
     throw error;
   }

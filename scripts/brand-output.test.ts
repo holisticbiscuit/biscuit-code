@@ -4,7 +4,14 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeBrander, planApp, readCatalogs, renameKeys, type Target } from "./brand-output.ts";
+import {
+  makeBrander,
+  planApp,
+  planCatalogs,
+  readCatalogs,
+  renameKeys,
+  type Target,
+} from "./brand-output.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "..");
 
@@ -60,6 +67,86 @@ describe("translations", () => {
     expect(new Set(plan.keys.values()).size).toBe(plan.keys.size);
     // A key that stays the same means a text inside the message, such as a plural, was missed.
     expect([...plan.keys].filter(([key, next]) => key === next)).toEqual([]);
+    expect(plan.leftover).toEqual([]);
+  });
+
+  describe("that name the app in their own grammar", () => {
+    const plan = planCatalogs(
+      {
+        en: {
+          version: "Update T3 Code to a compatible version.",
+          threads: [["status", "select", { done: "T3 threads created", other: "Creating" }]],
+          tunnel: "Restart T3 Code, then open the T3 Connect tunnel.",
+          phone: "Use T3 Code on your phone",
+        },
+        de: {
+          version: "Aktualisiere auf eine kompatible T3-Code-Version.",
+          threads: [["status", "select", { done: "T3-Threads erstellt", other: "Erstelle" }]],
+          tunnel: "Starte T3 Code neu und öffne dann den T3-Connect-Tunnel.",
+          phone: "Nutze die T3-Code-App auf deinem Handy",
+        },
+        fr: {
+          threads: [["status", "select", { done: "Fils T3 créés", other: "Création" }]],
+          tunnel: "Redémarrez T3 Code, puis ouvrez le tunnel T3 Connect.",
+        },
+        ko: { version: "D:\\t3 의 T3 Code 를 호환되는 T3 버전으로 업데이트하세요." },
+        zh: { threads: [["status", "select", { done: "已创建 T3 会话", other: "正在创建" }]] },
+      },
+      () => "",
+    );
+    const brand = makeBrander("client", plan.keep, plan.translated);
+
+    // Text as the bundlers write it: each text of a message is one string.
+    it.each([
+      [
+        "a=`Aktualisiere auf eine kompatible T3-Code-Version.`,",
+        "a=`Aktualisiere auf eine kompatible Biscuit-Code-Version.`,",
+      ],
+      ['{done: "T3-Threads erstellt"}', '{done: "Biscuit-Threads erstellt"}'],
+      ["{done:`Fils T3 créés`}", "{done:`Fils Biscuit créés`}"],
+      [
+        "`D:\\\\t3 의 T3 Code 를 호환되는 T3 버전으로 업데이트하세요.`",
+        "`D:\\\\t3 의 Biscuit Code 를 호환되는 Biscuit 버전으로 업데이트하세요.`",
+      ],
+      ["{done:`已创建 T3 会话`}", "{done:`已创建 Biscuit 会话`}"],
+      // T3 Connect is upstream's service, also inside a compound.
+      [
+        "`Starte T3 Code neu und öffne dann den T3-Connect-Tunnel.`",
+        "`Starte Biscuit Code neu und öffne dann den T3-Connect-Tunnel.`",
+      ],
+      [
+        "`Redémarrez T3 Code, puis ouvrez le tunnel T3 Connect.`",
+        "`Redémarrez Biscuit Code, puis ouvrez le tunnel T3 Connect.`",
+      ],
+    ])("renames %s", (built, renamed) => {
+      expect(brand(built)).toBe(renamed);
+      expect(brand(renamed)).toBe(renamed);
+    });
+
+    it("leaves a message whose English stays, and the same words in other text", () => {
+      for (const built of [
+        "`Nutze die T3-Code-App auf deinem Handy`",
+        "`Alle T3-Threads erstellt`",
+        'env.T3CODE_HOME??"Fils T3 créés ici"',
+      ]) {
+        expect(brand(built)).toBe(built);
+      }
+    });
+
+    it("reports a translation that names T3 more often than its renamed English", () => {
+      expect(plan.leftover).toEqual([]);
+      const { leftover } = planCatalogs(
+        {
+          en: { a: "Sign in to T3 Connect to open T3 Code" },
+          sv: { a: "T3 Connect krävs: logga in på T3 Connect för att öppna T3 Code" },
+          de: { a: "Melde dich bei T3 Connect an, um T3 Code zu öffnen" },
+        },
+        () => "",
+      );
+      expect(leftover).toEqual([
+        "sv a: T3 Connect krävs: logga in på T3 Connect för att öppna Biscuit Code",
+      ]);
+    });
   });
 
   it("keeps the unofficial fork notice in every language", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { betaTag, betaVersion, nextVersion, releaseTitles } from "./release-fork.ts";
+import { betaTag, betaVersion, nextVersion, releaseTitles, shellQuote } from "./release-fork.ts";
 
 describe("nextVersion", () => {
   it("is null with nothing new", () => {
@@ -52,5 +52,19 @@ describe("releaseTitles", () => {
       "Merge upstream T3 Code into Biscuit",
     ]);
     expect(nextVersion("1.5.5", titles)).toBe("1.6.0");
+  });
+});
+
+describe("shellQuote", () => {
+  it("keeps a shell from splitting or running what a retry command names", () => {
+    expect(["--notes-file", "biscuit-v1.4.0"].map(shellQuote)).toEqual([
+      "--notes-file",
+      "biscuit-v1.4.0",
+    ]);
+    expect(shellQuote("E:\\The Arc\\release\\Biscuit-Code-1.4.0-x64.exe")).toBe(
+      "'E:\\The Arc\\release\\Biscuit-Code-1.4.0-x64.exe'",
+    );
+    expect(shellQuote("Biscuit Code v1.4.0 `id` $(id)")).toBe("'Biscuit Code v1.4.0 `id` $(id)'");
+    expect(shellQuote("it's")).toBe("'it'\\''s'");
   });
 });

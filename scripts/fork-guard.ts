@@ -6,15 +6,17 @@
 // Usage: node scripts/fork-guard.ts <range> | --pre-push
 // A change dropped on purpose needs a trailer in the merge commit's message, one for each file:
 //   Fork-Change-Dropped: <path> <why upstream's version replaces it>
+// Once the merge is pushed, a later commit carries the trailer, or puts the change back.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 const UPSTREAM = "upstream/main";
 export const DROPPED_TRAILER = "Fork-Change-Dropped";
-// Tests run in the sync itself, catalogs and budgets are regenerated, and prose is not a feature.
+// Tests run in the sync itself, catalogs and budgets are regenerated, user docs are prose, and
+// upstream has no FORK.md to take. Other Markdown instructs agents, so it is compared.
 const NOT_COMPARED =
-  /\.test\.tsx?$|agentContextBudget\.json$|\/translations\/[^/]+\.json$|\.md$|(?:^|\/)pnpm-lock\.yaml$/;
+  /\.test\.tsx?$|agentContextBudget\.json$|\/translations\/[^/]+\.json$|^docs\/.*\.md$|^FORK\.md$|(?:^|\/)pnpm-lock\.yaml$/;
 const BINARY = /\.(?:png|ico|icns|webp|gif|woff2?|ttf|otf|glb|wasm)$/;
 
 interface Versions<A> {
@@ -28,6 +30,8 @@ export interface Lost {
   /** What is missing or came back, as source lines. */
   readonly lines: ReadonlyArray<string>;
 }
+const REMOVED = "(removed by the fork) ";
+const REPLACED = "(the fork's file was replaced)";
 
 // Imports, single names and comments change with every refactor and say nothing about a feature.
 const isTelling = (line: string) =>
@@ -61,7 +65,7 @@ export function lostLines(texts: Versions<string | null>): string[] {
       of(result, line) > of(fork, line) &&
       of(upstream, line) <= of(base, line),
   );
-  return [...gone, ...back.map((line) => `(removed by the fork) ${line}`)];
+  return [...gone, ...back.map((line) => `${REMOVED}${line}`)];
 }
 
 const root = NodePath.resolve(import.meta.dirname, "..");
@@ -119,7 +123,7 @@ export function findLost(refs: Versions<string>, cwd = root): Lost[] {
     ];
     if (BINARY.test(file)) {
       const same = (a: Buffer | null, b: Buffer | null) => (a && b ? a.equals(b) : a === b);
-      return same(result, fork) ? [] : [{ file, lines: ["(the fork's file was replaced)"] }];
+      return same(result, fork) ? [] : [{ file, lines: [REPLACED] }];
     }
     const text = (blob: Buffer | null) => blob?.toString("utf8") ?? null;
     const lines = lostLines({
@@ -130,29 +134,39 @@ export function findLost(refs: Versions<string>, cwd = root): Lost[] {
     });
     return lines.length > 0 ? [{ file, lines }] : [];
   });
-  return withoutMoved(lost, refs.result, cwd);
+  return withoutMoved(lost, refs, cwd);
 }
 
 // Past syncs lost under 100 lines each. Far more is a bad merge, and git takes minutes to search.
 const MOVE_SEARCH_LIMIT = 200;
 
-/** Code that upstream moved to another file is still there. */
-function withoutMoved(lost: ReadonlyArray<Lost>, result: string, cwd: string): Lost[] {
-  const all = [...new Set(lost.flatMap(({ lines }) => lines))].filter((l) => !l.startsWith("("));
+/** Code that upstream moved to another file is still there: no rarer than a clean merge has it. */
+function withoutMoved(lost: ReadonlyArray<Lost>, refs: Versions<string>, cwd: string): Lost[] {
+  const all = [...new Set(lost.flatMap(({ lines }) => lines))].filter(
+    (line) => line !== REPLACED && !line.startsWith(REMOVED),
+  );
   if (all.length === 0 || all.length > MOVE_SEARCH_LIMIT) return [...lost];
-  const found = git(
-    ["grep", "-hIF", "-f", "-", result, "--", "apps", "packages", "scripts"],
-    cwd,
-    `${all.join("\n")}\n`,
-  );
-  const present = new Set(
-    found.stdout
-      .toString("utf8")
-      .split(/\r?\n/)
-      .map((line) => line.trim()),
-  );
+  // The files that lost a line are searched too, so a line counts the same on both sides.
+  const paths = ["apps", "packages", "scripts", ...lost.map(({ file }) => file)];
+  const count = (ref: string) =>
+    countLines(
+      git(
+        ["--literal-pathspecs", "grep", "-hIF", "-f", "-", ref, "--", ...paths],
+        cwd,
+        `${all.join("\n")}\n`,
+      ).stdout.toString("utf8"),
+    );
+  const base = count(refs.base);
+  const fork = count(refs.fork);
+  const upstream = count(refs.upstream);
+  const result = count(refs.result);
+  // An identical line elsewhere, such as a twin in another table, does not make up for a lost
+  // one, and a twin that upstream removed is not a loss.
+  const moved = (line: string) =>
+    (result.get(line) ?? 0) >=
+    Math.max(1, (fork.get(line) ?? 0) + (upstream.get(line) ?? 0) - (base.get(line) ?? 0));
   return lost
-    .map(({ file, lines }) => ({ file, lines: lines.filter((line) => !present.has(line)) }))
+    .map(({ file, lines }) => ({ file, lines: lines.filter((line) => !moved(line)) }))
     .filter(({ lines }) => lines.length > 0);
 }
 
@@ -176,22 +190,32 @@ export function describeLost(lost: ReadonlyArray<Lost>): string {
   ].join("\n");
 }
 
-function checkMerge(commit: string): string | null {
-  const [first, second] = gitText(["log", "-1", "--format=%P", commit], root).split(" ");
+/** `end` is the last commit checked: a commit after the merge can accept a loss or undo it. */
+export function checkMerge(commit: string, end = commit, cwd = root): string | null {
+  const [first, second] = gitText(["log", "-1", "--format=%P", commit], cwd).split(" ");
   if (!first || !second) return null;
   const isUpstream = (parent: string) =>
-    git(["merge-base", "--is-ancestor", parent, UPSTREAM], root).ok;
+    git(["merge-base", "--is-ancestor", parent, UPSTREAM], cwd).ok;
   const [fork, upstream] = isUpstream(second)
     ? [first, second]
     : isUpstream(first)
       ? [second, first]
       : [null, null];
   if (!fork || !upstream) return null;
-  const base = gitText(["merge-base", fork, upstream], root);
-  const dropped = droppedFiles(gitText(["log", "-1", "--format=%B", commit], root));
-  const lost = findLost({ base, fork, upstream, result: commit }).filter(
+  const base = gitText(["merge-base", fork, upstream], cwd);
+  // The messages of the merge and of everything after it: a pushed merge cannot get a new one.
+  const dropped = droppedFiles(gitText(["log", "--format=%B", end, "--not", `${commit}^@`], cwd));
+  const versions = { base, fork, upstream };
+  const atMerge = findLost({ ...versions, result: commit }, cwd).filter(
     ({ file }) => !dropped.has(file),
   );
+  if (atMerge.length === 0) return null;
+  const atEnd = new Map(
+    findLost({ ...versions, result: end }, cwd).map(({ file, lines }) => [file, new Set(lines)]),
+  );
+  const lost = atMerge
+    .map(({ file, lines }) => ({ file, lines: lines.filter((l) => atEnd.get(file)?.has(l)) }))
+    .filter(({ lines }) => lines.length > 0);
   return lost.length === 0 ? null : `${commit.slice(0, 10)}: ${describeLost(lost)}`;
 }
 
@@ -216,16 +240,24 @@ function main(args: ReadonlyArray<string>) {
     console.warn(`fork-guard: no ${UPSTREAM} in this clone; nothing checked.`);
     return;
   }
-  const merges = ranges.flatMap((range) =>
-    gitText(["rev-list", "--merges", ...range], root)
-      .split("\n")
-      .filter(Boolean),
+  const merges = new Map(
+    ranges.flatMap((range) => {
+      // `a..b` and `b --not …` both end at b.
+      const end = range[0]!.replace(/^.*\.\./, "");
+      return gitText(["rev-list", "--merges", ...range], root)
+        .split("\n")
+        .filter(Boolean)
+        .map((commit) => [`${commit} ${end}`, [commit, end]] as const);
+    }),
   );
-  const problems = [...new Set(merges)].map(checkMerge).filter((problem) => problem !== null);
+  const problems = [...merges.values()]
+    .map(([commit, end]) => checkMerge(commit, end))
+    .filter((problem) => problem !== null);
   if (problems.length > 0) {
     console.error(
       `${problems.join("\n\n")}\n\nIf upstream really replaces a change, say so in the merge ` +
-        `commit's message, one line for each file:\n  ${DROPPED_TRAILER}: <path> <reason>`,
+        `commit's message, or in a new commit's when the merge is already pushed, one line for ` +
+        `each file:\n  ${DROPPED_TRAILER}: <path> <reason>`,
     );
     process.exit(1);
   }

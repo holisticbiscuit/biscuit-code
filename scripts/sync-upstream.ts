@@ -471,16 +471,18 @@ function finish(tree: string, state: SyncState, flags: ReadonlySet<string>, push
   });
 
   git(["add", "-A"], tree);
-  git(
-    [
-      "commit",
-      "-m",
-      `chore: merge upstream T3 Code (${count} commits)`,
-      "-m",
-      [...dropped, TRAILER].join("\n"),
-    ],
-    tree,
-  );
+  // A rerun after the push or the release failed finds the merge already committed.
+  if (spawn("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], tree, true).status === 0)
+    git(
+      [
+        "commit",
+        "-m",
+        `chore: merge upstream T3 Code (${count} commits)`,
+        "-m",
+        [...dropped, TRAILER].join("\n"),
+      ],
+      tree,
+    );
 
   if (push)
     step(`git push origin ${tempBranch}:main`, () =>

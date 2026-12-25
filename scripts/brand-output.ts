@@ -39,8 +39,16 @@ export type Target = keyof typeof SHORT_NAME_NOUNS;
 
 const escape = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
-/** `keep` holds whole messages that stay, such as translations of the messages `KEEP` covers. */
-export function makeBrander(target: Target, keep: ReadonlyArray<string> = []) {
+/**
+ * `keep` holds whole messages that stay, such as translations of the messages `KEEP` covers.
+ * `translated` maps a translated text, as the patterns below leave it, to what `planCatalogs`
+ * made of it.
+ */
+export function makeBrander(
+  target: Target,
+  keep: ReadonlyArray<string> = [],
+  translated: ReadonlyMap<string, string> = new Map(),
+) {
   const kept = [
     ...keep.toSorted((a, b) => b.length - a.length).map(escape),
     ...KEEP.map((pattern) => pattern.source),
@@ -50,12 +58,18 @@ export function makeBrander(target: Target, keep: ReadonlyArray<string> = []) {
     `(?<kept>${kept})|T3 Code|\\bT3 (?=(?:${SHORT_NAME_NOUNS[target]})\\b)`,
     "g",
   );
-  return (text: string) =>
-    text.replace(pattern, (match, ...rest) => {
+  // A text of a message is one whole string in a built file; the same words elsewhere stay.
+  const whole =
+    translated.size > 0 &&
+    new RegExp(`(?<=["'\`])(?:${[...translated.keys()].map(escape).join("|")})(?=["'\`])`, "g");
+  return (text: string) => {
+    const branded = text.replace(pattern, (match, ...rest) => {
       const groups: { kept?: string } = rest.at(-1);
       if (groups.kept !== undefined) return match;
       return match === "T3 Code" ? NAME : `${SHORT_NAME} `;
     });
+    return whole ? branded.replace(whole, (match) => translated.get(match) ?? match) : branded;
+  };
 }
 
 type Message = string | ReadonlyArray<unknown>;
@@ -76,9 +90,20 @@ function mapTexts<A>(message: A, change: (text: string) => string): A {
   ) as A;
 }
 
+const mentions = (texts: ReadonlyArray<string>) => texts.join("\n").match(/\bT3\b/g)?.length ?? 0;
+
+// A bundler writes a text as it is, or escaped for a quoted or a template string.
+const WRITTEN = [
+  (text: string) => text,
+  (text: string) => JSON.stringify(text).slice(1, -1),
+  (text: string) => text.replace(/[\\`]|\$(?=\{)/g, "\\$&"),
+];
+
 /**
  * Translations are looked up by a hash of the English message, so a renamed message needs a new
- * key. Also finds the translations of messages that stay, which `KEEP` cannot recognize.
+ * key. Also finds the translations of messages that stay, which `KEEP` cannot recognize, and
+ * renames the others: they name the app in their own grammar ("T3-Code-Version", "Fils T3").
+ * `leftover` lists translations that still name T3 more often than their renamed English.
  */
 export function planCatalogs(
   catalogs: Readonly<Record<string, Catalog>>,
@@ -87,6 +112,8 @@ export function planCatalogs(
   const brand = makeBrander("client");
   const keys = new Map<string, string>();
   const keep = new Set<string>();
+  const translated = new Map<string, string>();
+  const leftover: string[] = [];
   for (const [key, message] of Object.entries(catalogs.en ?? {})) {
     const texts = textsOf(message);
     if (!texts.some((text) => /\bT3 /.test(text))) continue;
@@ -94,9 +121,30 @@ export function planCatalogs(
       for (const catalog of Object.values(catalogs)) {
         for (const text of textsOf(catalog[key])) if (text.includes("T3 Code")) keep.add(text);
       }
-    } else if (hash(message) === key) keys.set(key, hash(mapTexts(message, brand)));
+      continue;
+    }
+    if (hash(message) === key) keys.set(key, hash(mapTexts(message, brand)));
+    const english = texts.map(brand);
+    // Names the renamed English still has, such as T3 Connect, stay in its translations too.
+    const stays = english.flatMap((text) =>
+      [...text.matchAll(/\bT3 (\p{L}+)/gu)].map((found) => `T3[ -]${found[1]}`),
+    );
+    const name = new RegExp([...stays, "\\bT3\\b"].join("|"), "g");
+    for (const [locale, catalog] of Object.entries(catalogs)) {
+      if (locale === "en") continue;
+      const before = textsOf(catalog[key]).map(brand);
+      const after = before.map((text) =>
+        text.replace(name, (match) => (match === "T3" ? SHORT_NAME : match)),
+      );
+      before.forEach((text, index) => {
+        if (after[index] === text) return;
+        for (const write of WRITTEN) translated.set(write(text), write(after[index]!));
+      });
+      if (mentions(after) > mentions(english))
+        leftover.push(`${locale} ${key}: ${after.join(" ")}`);
+    }
   }
-  return { keys, keep: [...keep] };
+  return { keys, keep: [...keep], translated, leftover };
 }
 
 export function renameKeys(text: string, keys: ReadonlyMap<string, string>) {
@@ -136,13 +184,17 @@ export function brandOutput(root: string, options: { readonly check: boolean }):
   const web = planApp(root, "web");
   const desktop = planApp(root, "desktop");
   const outputs = [
-    { dir: "apps/server/dist", target: "server", plan: { keys: new Map(), keep: [] } },
+    {
+      dir: "apps/server/dist",
+      target: "server",
+      plan: { keys: new Map(), keep: [], translated: new Map() },
+    },
     { dir: "apps/server/dist/client", target: "client", plan: web },
     { dir: "apps/desktop/dist-electron", target: "client", plan: desktop },
   ] as const;
   const changed: string[] = [];
   for (const { dir, target, plan } of outputs) {
-    const brand = makeBrander(target, plan.keep);
+    const brand = makeBrander(target, plan.keep, plan.translated);
     const base = NodePath.join(root, dir);
     for (const file of NodeFS.readdirSync(base, { recursive: true, encoding: "utf8" })) {
       const path = file.replaceAll("\\", "/");
@@ -161,9 +213,19 @@ export function brandOutput(root: string, options: { readonly check: boolean }):
 
 if (import.meta.main) {
   const check = process.argv.includes("--check");
-  const changed = brandOutput(NodePath.resolve(import.meta.dirname, ".."), { check });
+  const root = NodePath.resolve(import.meta.dirname, "..");
+  const changed = brandOutput(root, { check });
   if (check && changed.length > 0) {
     console.error(`The built app still says "T3 Code" in:\n  ${changed.join("\n  ")}`);
+    process.exit(1);
+  }
+  const leftover = check
+    ? [planApp(root, "web"), planApp(root, "desktop")].flatMap((plan) => plan.leftover)
+    : [];
+  if (leftover.length > 0) {
+    console.error(
+      `The built app still says "T3" in translations whose English does not:\n  ${leftover.join("\n  ")}`,
+    );
     process.exit(1);
   }
   console.log(check ? `The built app says ${NAME}.` : `Named ${changed.length} files ${NAME}.`);
