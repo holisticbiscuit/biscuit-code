@@ -30,7 +30,7 @@ apps/server/src/startup.raw.html
 
 ## The name in the built app
 
-Why: every text a user or an agent reads says Biscuit Code, in every language, without editing upstream's thousands of strings. The installer build renames them in the built files (`scripts/brand-output.ts`), so source keeps upstream's wording and new upstream text is renamed by itself. Names of upstream's own services, and names that saved files or other programs are matched against, stay; the script lists them. A release fails when the built app still has the old name.
+Why: every text a user or an agent reads says Biscuit Code, in every language, without editing upstream's thousands of strings. The installer build renames them in the built files (`scripts/brand-output.ts`), so source keeps upstream's wording and new upstream text is renamed by itself. Translations name the app in their own grammar, so each is renamed from its English message. Names of upstream's own services, and names that saved files or other programs are matched against, stay; the script lists them. A release fails when the built app still has the old name.
 
 ```
 scripts/brand-output.ts
@@ -182,13 +182,15 @@ oxlint-plugin-t3code/legacy-mock-soup-allowlist.json
 
 ## Catch-up and phone push
 
-Why: a chip in the composer header that says what changed since you last looked at a thread, and an optional ntfy push of that summary to your phone.
+Why: a chip in the composer header that says what changed since you last looked at a thread, and an optional ntfy push of that summary to your phone. The ntfy topic is the only secret of that push channel, so the server shows it only to a session that can change settings.
 
 ```
 apps/web/src/components/chat/ComposerCatchUp.tsx
 apps/web/src/components/chat/catchUp.logic.ts
 apps/web/src/components/chat/catchUp.logic.test.ts
 apps/web/src/components/phonePush.ts
+apps/web/src/components/phonePush.test.ts
+apps/server/src/serverSettings.ts
 apps/web/src/components/ThreadNotificationCoordinator.tsx
 apps/web/src/components/settings/NtfySettings.tsx
 apps/web/src/components/settings/ntfyServerUrl.ts
@@ -216,6 +218,7 @@ apps/web/src/routes/_chat.changes.tsx
 apps/web/src/routeTree.gen.ts
 apps/web/src/components/DiffPanel.tsx
 apps/web/src/diffPanelStore.ts
+apps/web/src/diffPanelStore.test.ts
 apps/web/src/lib/checkpointRange.ts
 apps/web/src/lib/checkpointRange.test.ts
 apps/web/src/components/CommandPalette.tsx
@@ -252,7 +255,7 @@ packages/shared/src/graphifyContext.test.ts
 
 ## Done check
 
-Why: a project script flagged to run after each turn is run when a turn completes; a failure is sent back to the agent with the script output, up to a retry limit, so "done" means the check passed.
+Why: a project script flagged to run after each turn is run when a turn completes; a failure is sent back to the agent with the script output, once for each message from the user, so "done" means the check passed. Session commands such as `/compact` are not checked.
 
 ```
 apps/server/src/orchestration-v2/TurnCheckReactor.ts
@@ -356,11 +359,13 @@ packages/shared/src/themePalettes.ts
 
 ## Memory panel
 
-Why: a settings panel for Claude memory files and claude-mem notes, with project-bound paths so the client cannot read or write outside the project memory folder.
+Why: a settings panel for Claude memory files and claude-mem notes, with project-bound paths so the client cannot read or write outside the project memory folder. It reads the folder Claude Code itself uses: the default Claude instance's home, keyed by the repository's main checkout.
 
 ```
 apps/server/src/project/MemoryFiles.ts
 apps/server/src/project/MemoryFiles.test.ts
+apps/server/src/provider/Drivers/ClaudeHome.ts
+apps/server/src/provider/PluginInventory.ts
 apps/server/src/ws.ts
 apps/server/src/auth/RpcAuthorization.ts
 apps/server/src/observability/RpcInstrumentation.ts
@@ -379,7 +384,7 @@ docs/internals/04_environment-auth.md
 
 ## Bug reports and triage
 
-Why: report a bug to the fork's GitHub repo with scrubbed diagnostics, and point the triage agent at the fork's repo instead of upstream's.
+Why: report a bug to the fork's GitHub repo with scrubbed diagnostics, and point the triage agent at the fork's repo and its `biscuit-v` release tags instead of upstream's.
 
 ```
 apps/server/src/feedback/**
@@ -387,6 +392,7 @@ apps/server/src/ws.ts
 apps/server/src/auth/RpcAuthorization.ts
 apps/server/src/observability/RpcInstrumentation.ts
 apps/server/src/triage/TriageService.ts
+apps/server/src/triage/TriageService.test.ts
 apps/server/src/triage/triagePrompt.ts
 apps/web/src/bugReportStore.ts
 apps/web/src/AppRoot.tsx
