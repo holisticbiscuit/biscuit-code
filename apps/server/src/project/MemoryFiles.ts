@@ -3,7 +3,6 @@ import * as NodeSqlite from "node:sqlite";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectClaudeMemResult, ProjectMemoryListResult } from "@t3tools/contracts/project";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -12,6 +11,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { mainCheckoutRoot, resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
+import { defaultInstanceConfigs } from "../provider/PluginInventory.ts";
+import * as Settings from "../serverSettings.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 const MEMORY_NAME = /^[A-Za-z0-9._-]+\.md$/;
@@ -32,14 +34,21 @@ export class MemoryFilesError extends Schema.TaggedError<MemoryFilesError>()("Me
 export type MemoryFileEntry = ProjectMemoryListResult["files"][number];
 export type ClaudeMemNote = ProjectClaudeMemResult["observations"][number];
 
-export const resolveClaudeConfigDir = (
-  path: Path.Path,
-  configured: string | undefined,
-  home: string,
-): string => {
-  const trimmed = configured?.trim() ?? "";
-  return trimmed === "" ? path.join(home, ".claude") : path.resolve(trimmed);
-};
+// Claude Code keeps auto-memory per repository, so a subfolder or a worktree shares the main
+// checkout's folder. Outside a repository the project folder has its own.
+export const claudeMemoryRoot = Effect.fn("MemoryFiles.claudeMemoryRoot")(function* (
+  workspaceRoot: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (let directory = workspaceRoot; ; directory = path.dirname(directory)) {
+    const isCheckout = yield* fs
+      .exists(path.join(directory, ".git"))
+      .pipe(Effect.orElseSucceed(() => false));
+    if (isCheckout) return yield* mainCheckoutRoot(directory);
+    if (path.dirname(directory) === directory) return workspaceRoot;
+  }
+});
 
 const toFilesError = (cause: unknown) =>
   new MemoryFilesError({ message: cause instanceof Error ? cause.message : String(cause) });
@@ -207,30 +216,39 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const configured = yield* Config.String("CLAUDE_CONFIG_DIR").pipe(Config.option);
-  const configDir = resolveClaudeConfigDir(path, Option.getOrUndefined(configured), home);
+  const environment = yield* HostProcess.Environment;
+  const settings = yield* Settings.ServerSettingsService;
 
   const project = Effect.fn("MemoryFiles.project")(function* (projectId: ProjectId) {
     const found = yield* projects.getById(projectId).pipe(Effect.mapError(toFilesError));
     if (Option.isNone(found)) return yield* new MemoryFilesError({ message: "Project not found." });
     return found.value.workspaceRoot;
   });
-  const memoryDirOf = (workspaceRoot: string) =>
-    path.join(configDir, "projects", encodeClaudeProjectDir(workspaceRoot), "memory");
   const provide = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
     effect.pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
+  const memoryDirOf = Effect.fn("MemoryFiles.memoryDirOf")(function* (workspaceRoot: string) {
+    // The default Claude instance's home: its `homePath` setting moves it away from ~/.claude.
+    const { claude } = defaultInstanceConfigs(
+      yield* settings.getSettings.pipe(Effect.mapError(toFilesError)),
+    );
+    const configDir = yield* provide(
+      resolveClaudeHomePath(claude ?? { homePath: "" }, environment),
+    );
+    const root = yield* provide(claudeMemoryRoot(workspaceRoot));
+    return path.join(configDir, "projects", encodeClaudeProjectDir(root), "memory");
+  });
 
   return MemoryFiles.of({
     list: Effect.fn("MemoryFiles.service.list")(function* ({ projectId }) {
       const root = yield* project(projectId);
-      return { files: yield* provide(listMemoryFiles(memoryDirOf(root))) };
+      return { files: yield* provide(listMemoryFiles(yield* memoryDirOf(root))) };
     }),
     read: Effect.fn("MemoryFiles.service.read")(function* ({ projectId, name }) {
       const root = yield* project(projectId);
-      return { content: yield* provide(readMemoryFile(memoryDirOf(root), name)) };
+      return { content: yield* provide(readMemoryFile(yield* memoryDirOf(root), name)) };
     }),
     write: Effect.fn("MemoryFiles.service.write")(function* ({
       projectId,
@@ -239,12 +257,12 @@ const make = Effect.gen(function* () {
       createOnly,
     }) {
       const root = yield* project(projectId);
-      yield* provide(writeMemoryFile(memoryDirOf(root), name, content, { createOnly }));
+      yield* provide(writeMemoryFile(yield* memoryDirOf(root), name, content, { createOnly }));
       return {};
     }),
     remove: Effect.fn("MemoryFiles.service.remove")(function* ({ projectId, name }) {
       const root = yield* project(projectId);
-      yield* provide(removeMemoryFile(memoryDirOf(root), name));
+      yield* provide(removeMemoryFile(yield* memoryDirOf(root), name));
       return {};
     }),
     claudeMemObservations: Effect.fn("MemoryFiles.service.claudeMemObservations")(function* ({

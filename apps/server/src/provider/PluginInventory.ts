@@ -169,7 +169,7 @@ const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 
 // shortcut: reads only the default Claude and Codex instances; extra instances of either are skipped.
-function defaultInstanceConfigs(settings: ServerSettings) {
+export function defaultInstanceConfigs(settings: ServerSettings) {
   const instance = (id: string, driver: string) => {
     const configured = settings.providerInstances[ProviderInstanceId.make(id)];
     const resolved = configured ?? { driver: ProviderDriverKind.make(driver) };

@@ -152,16 +152,31 @@ function killOrphan(pidFile: string, binaryPath: string, platform: NodeJS.Platfo
 }
 
 // Proxies alive in this process, by PID file. A replacement instance starts before the old one
-// drains, and must not kill the server the old one still uses.
-const liveProxies = new Map<string, number>();
+// drains, with the same options (a catalog-only edit). Both get one proxy, so the old one's close
+// and idle timer cannot stop the server under the new one's reply.
+const liveProxies = new Map<string, { owners: number; readonly proxy: Promise<LocalModelProxy> }>();
+// The PID file of the proxy whose server runs on each port.
+const portOwners = new Map<number, string>();
 
-export async function startLocalModelProxy(
-  options: LocalModelProxyOptions,
-): Promise<LocalModelProxy> {
+export function startLocalModelProxy(options: LocalModelProxyOptions): Promise<LocalModelProxy> {
   const pidFile = `${options.logFile}.pid`;
+  const live = liveProxies.get(pidFile);
+  if (live !== undefined) {
+    live.owners++;
+    return live.proxy;
+  }
+  const proxy = startProxy(options, pidFile);
+  liveProxies.set(pidFile, { owners: 1, proxy });
+  void proxy.catch(() => liveProxies.delete(pidFile));
+  return proxy;
+}
+
+async function startProxy(
+  options: LocalModelProxyOptions,
+  pidFile: string,
+): Promise<LocalModelProxy> {
   await NodeFSP.mkdir(NodePath.dirname(options.logFile), { recursive: true });
-  if (!liveProxies.has(pidFile)) killOrphan(pidFile, options.binaryPath, options.platform);
-  liveProxies.set(pidFile, (liveProxies.get(pidFile) ?? 0) + 1);
+  killOrphan(pidFile, options.binaryPath, options.platform);
 
   let running: RunningServer | null = null;
   let child: NodeChildProcess.ChildProcess | null = null;
@@ -179,7 +194,10 @@ export async function startLocalModelProxy(
   };
 
   const stopServer = () => {
-    if (child?.pid !== undefined) killTree(child.pid, options.platform);
+    if (child?.pid !== undefined) {
+      killTree(child.pid, options.platform);
+      portOwners.delete(options.port);
+    }
     const owned = child !== null;
     child = null;
     running = null;
@@ -216,13 +234,17 @@ export async function startLocalModelProxy(
     );
     NodeFS.closeSync(log);
     child = spawned;
-    if (spawned.pid !== undefined) NodeFS.writeFileSync(pidFile, String(spawned.pid));
+    if (spawned.pid !== undefined) {
+      NodeFS.writeFileSync(pidFile, String(spawned.pid));
+      portOwners.set(options.port, pidFile);
+    }
     let exited = false;
     spawned.once("exit", () => {
       exited = true;
       if (child === spawned) {
         child = null;
         running = null;
+        portOwners.delete(options.port);
       }
     });
     spawned.once("error", () => {
@@ -245,9 +267,16 @@ export async function startLocalModelProxy(
 
   const ensure = (target: ServerTarget) =>
     serialized(async () => {
-      if (running === null && (await isHealthy(options.port))) {
-        running = { ...target, external: true };
+      const healthy = running === null && (await isHealthy(options.port));
+      // Another instance's server would answer with its own model at its own context size. No
+      // await from this check to the spawn, so two instances cannot both take the port.
+      if ((portOwners.get(options.port) ?? pidFile) !== pidFile) {
+        throw new ProxyError(
+          409,
+          `Port ${options.port} is used by another local model instance. Give each instance its own "Local server port".`,
+        );
       }
+      if (healthy) running = { ...target, external: true };
       // The caller's own request is already counted in `inFlight`.
       if (closed) throw new ProxyError(503, "The local model server is shutting down.");
       const plan = planServer(running, target, modelInFlight - 1);
@@ -267,6 +296,8 @@ export async function startLocalModelProxy(
     body: Buffer,
   ) =>
     new Promise<void>((resolve) => {
+      // A client that left while the model loaded already fired "close"; nothing below would end.
+      if (response.destroyed) return resolve();
       const headers = { ...request.headers, host: `127.0.0.1:${options.port}` };
       delete headers["content-length"];
       const upstream = NodeHttp.request(
@@ -377,14 +408,16 @@ export async function startLocalModelProxy(
     url: `http://127.0.0.1:${proxyPort}`,
     inFlight: () => inFlight,
     close: async () => {
+      const live = liveProxies.get(pidFile);
+      if (live !== undefined && --live.owners > 0) return;
+      liveProxies.delete(pidFile);
       closed = true;
       if (idleTimer) clearInterval(idleTimer);
-      // Let a start in progress finish, so the server it spawned is the one stopped here.
+      // Stop first: killing the server ends a start in progress, which close would otherwise
+      // wait out for up to the load timeout.
+      stopServer();
       await queue;
       stopServer();
-      const owners = (liveProxies.get(pidFile) ?? 1) - 1;
-      if (owners > 0) liveProxies.set(pidFile, owners);
-      else liveProxies.delete(pidFile);
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },

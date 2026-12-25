@@ -91,10 +91,12 @@ export const makeClaudeLocalModels = Effect.fn("makeClaudeLocalModels")(function
     models: ReadonlyArray<LocalModel>,
   ) {
     yield* fileSystem.makeDirectory(homePath, { recursive: true });
+    // Only a missing file starts from {}: replacing one that cannot be read or parsed would drop
+    // the user's permissions, hooks and plugins. Such a failure ends the sync before the write.
     const raw = yield* fileSystem
       .readFileString(settingsFile)
-      .pipe(Effect.orElseSucceed(() => "{}"));
-    const current = yield* decodeSettingsJson(raw).pipe(Effect.orElseSucceed(() => ({})));
+      .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("{}")));
+    const current = yield* decodeSettingsJson(raw);
     const next = withLocalCompactWindows(current, models);
     const [before, after] = yield* Effect.all([
       encodeSettingsJson(current),
@@ -123,7 +125,14 @@ export const makeClaudeLocalModels = Effect.fn("makeClaudeLocalModels")(function
   );
 
   const catalog = Effect.promise(listModels).pipe(
-    Effect.tap((models) => syncCompactWindows(models).pipe(Effect.ignore)),
+    Effect.tap((models) =>
+      syncCompactWindows(models).pipe(
+        // The models still work; only Claude Code's compaction keeps its own idea of the window.
+        Effect.catch((cause) =>
+          Effect.logWarning("local model compact windows not written", { settingsFile, cause }),
+        ),
+      ),
+    ),
     Effect.map(localModelCatalog),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(Path.Path, path),

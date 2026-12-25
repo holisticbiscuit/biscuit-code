@@ -10,7 +10,9 @@ import * as MemoryFiles from "./MemoryFiles.ts";
 const scopedDir = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-files-" });
+  // One level down, so a test that looks beside `root` sees its own folder, not the shared temp one.
+  const root = path.join(yield* fs.makeTempDirectoryScoped({ prefix: "t3-memory-files-" }), "root");
+  yield* fs.makeDirectory(root);
   return { fs, path, root, memoryDir: path.join(root, "memory") };
 });
 
@@ -143,23 +145,24 @@ it.effect("listing skips entries that are not files", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("the Claude config dir is trimmed and made absolute", () =>
+it.effect("memory belongs to the repository: a subfolder or worktree uses the main checkout", () =>
   Effect.gen(function* () {
-    const path = yield* Path.Path;
-    const home = path.resolve("home-dir");
-    assert.strictEqual(
-      MemoryFiles.resolveClaudeConfigDir(path, undefined, home),
-      path.join(home, ".claude"),
-    );
-    assert.strictEqual(
-      MemoryFiles.resolveClaudeConfigDir(path, "   ", home),
-      path.join(home, ".claude"),
-    );
-    assert.strictEqual(
-      MemoryFiles.resolveClaudeConfigDir(path, "  rel-config  ", home),
-      path.resolve("rel-config"),
-    );
-  }).pipe(Effect.provide(NodeServices.layer)),
+    const { fs, path, root } = yield* scopedDir;
+    const repo = path.join(root, "repo");
+    const worktree = path.join(root, "worktree");
+    const metadata = path.join(repo, ".git", "worktrees", "wt");
+    const plain = path.join(root, "plain");
+    for (const folder of [path.join(repo, "apps"), metadata, path.join(worktree, "src"), plain]) {
+      yield* fs.makeDirectory(folder, { recursive: true });
+    }
+    // What `git worktree add` writes.
+    yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${metadata}\n`);
+    yield* fs.writeFileString(path.join(metadata, "commondir"), "../..\n");
+    for (const folder of [repo, path.join(repo, "apps"), worktree, path.join(worktree, "src")]) {
+      assert.strictEqual(yield* MemoryFiles.claudeMemoryRoot(folder), repo);
+    }
+    assert.strictEqual(yield* MemoryFiles.claudeMemoryRoot(plain), plain);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a missing claude-mem database lists no notes", () =>

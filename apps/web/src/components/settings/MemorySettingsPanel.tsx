@@ -43,6 +43,11 @@ export function MemorySettingsPanel() {
   const [picked, setPicked] = useState<string | null>(null);
   const selected =
     options.find((option) => option.key === (picked ?? activeKey)) ?? options[0] ?? null;
+  // Kept here, not in the section the project keys: the picker has to know a draft is open.
+  const [editing, setEditing] = useState<{ readonly key: string; readonly draft: Draft } | null>(
+    null,
+  );
+  const draft = selected !== null && editing?.key === selected.key ? editing.draft : null;
 
   return (
     <SettingsPageContainer>
@@ -56,6 +61,8 @@ export function MemorySettingsPanel() {
           control={
             <Select
               value={selected?.key ?? ""}
+              // Another project would hide the open draft and its unsaved text.
+              disabled={draft !== null}
               onValueChange={(value) => {
                 if (value !== null) setPicked(value);
               }}
@@ -79,6 +86,8 @@ export function MemorySettingsPanel() {
           key={selected.key}
           environmentId={selected.environmentId}
           projectId={selected.projectId}
+          draft={draft}
+          setDraft={(next) => setEditing(next === null ? null : { key: selected.key, draft: next })}
         />
       )}
     </SettingsPageContainer>
@@ -89,14 +98,21 @@ interface Draft {
   readonly name: string;
   readonly content: string;
   readonly isNew: boolean;
+  /** What the file held when it was opened; a save compares it with the file as it is now. */
+  readonly loaded?: string;
+  readonly changedOnDisk?: boolean;
 }
 
 function MemorySections({
   environmentId,
   projectId,
+  draft,
+  setDraft,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
+  readonly draft: Draft | null;
+  readonly setDraft: (draft: Draft | null) => void;
 }) {
   const gt = useGT();
   const files = useEnvironmentQuery(
@@ -109,18 +125,32 @@ function MemorySections({
   const read = useAtomCommand(projectEnvironment.memoryRead);
   const write = useAtomCommand(projectEnvironment.memoryWrite);
   const remove = useAtomCommand(projectEnvironment.memoryRemove);
-  const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  // A read or a write is running: nothing may open or change a draft until it settles.
   const [busy, setBusy] = useState(false);
 
   const edit = async (name: string) => {
+    setBusy(true);
     const result = await read({ environmentId, input: { projectId, name } });
-    if (result._tag === "Success") setDraft({ name, content: result.value.content, isNew: false });
+    setBusy(false);
+    if (result._tag === "Success") {
+      const { content } = result.value;
+      setDraft({ name, content, isNew: false, loaded: content });
+    }
   };
   const save = async () => {
     if (draft === null) return;
     setBusy(true);
     const name = withExtension(draft.name.trim());
+    // An agent can change the file while it is open here, and the write replaces all of it.
+    if (!draft.isNew) {
+      const current = await read({ environmentId, input: { projectId, name } });
+      if (current._tag !== "Success" || current.value.content !== draft.loaded) {
+        setBusy(false);
+        if (current._tag === "Success") setDraft({ ...draft, changedOnDisk: true });
+        return;
+      }
+    }
     const result = await write({
       environmentId,
       input: { projectId, name, content: draft.content, createOnly: draft.isNew },
@@ -154,7 +184,7 @@ function MemorySections({
             <Button
               size="compact"
               variant="outline"
-              disabled={draft !== null}
+              disabled={busy || draft !== null}
               onClick={() => setDraft({ name: "", content: "", isNew: true })}
             >
               {gt`New file`}
@@ -191,7 +221,7 @@ function MemorySections({
                     <Button
                       size="compact"
                       variant="outline"
-                      disabled={draft !== null}
+                      disabled={busy || draft !== null}
                       onClick={() => void edit(file.name)}
                     >
                       {canWrite ? gt`Edit` : gt`View`}
@@ -217,19 +247,24 @@ function MemorySections({
               aria-label={gt`File name`}
               placeholder={gt`notes.md`}
               value={draft.name}
-              disabled={!draft.isNew}
+              disabled={busy || !draft.isNew}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
             <Textarea
               aria-label={gt`File contents`}
               rows={12}
-              readOnly={!canWrite}
+              readOnly={busy || !canWrite}
               value={draft.content}
               onChange={(event) => setDraft({ ...draft, content: event.target.value })}
             />
             {nameTaken ? (
               <p className="text-destructive-foreground text-xs">
                 {gt`A memory file with this name already exists.`}
+              </p>
+            ) : null}
+            {draft.changedOnDisk ? (
+              <p className="text-destructive-foreground text-xs">
+                {gt`This file changed on disk while you were editing, so it was not saved. Copy your text, then open the file again.`}
               </p>
             ) : null}
             <div className="flex justify-end gap-1.5">
@@ -239,7 +274,9 @@ function MemorySections({
               {canWrite ? (
                 <Button
                   size="compact"
-                  disabled={busy || nameTaken || !MEMORY_NAME.test(draftName)}
+                  disabled={
+                    busy || nameTaken || draft.changedOnDisk || !MEMORY_NAME.test(draftName)
+                  }
                   onClick={() => void save()}
                 >
                   {gt`Save`}

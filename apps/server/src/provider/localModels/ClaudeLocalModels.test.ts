@@ -1,7 +1,15 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import { resolveClaudeCatalogContextWindowTokens } from "../ClaudeModelCatalog.ts";
-import { localModelCatalog, withLocalCompactWindows } from "./ClaudeLocalModels.ts";
+import {
+  localModelCatalog,
+  makeClaudeLocalModels,
+  withLocalCompactWindows,
+} from "./ClaudeLocalModels.ts";
 
 const models = [
   { slug: "m-256k", name: "M · 256K", path: "m.gguf", contextWindow: 262144 },
@@ -39,4 +47,32 @@ describe("ClaudeLocalModels", () => {
       },
     });
   });
+
+  it.live("never replaces a settings.json it cannot parse, and reads one with a BOM", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "local-models-" });
+      const sync = Effect.fn(function* (instanceId: string, settings: string) {
+        const homePath = path.join(root, instanceId);
+        yield* fileSystem.makeDirectory(homePath);
+        yield* fileSystem.writeFileString(path.join(homePath, "settings.json"), settings);
+        yield* makeClaudeLocalModels({
+          instanceId,
+          config: { localServerPath: "llama-server", localModelFolders: "", homePath } as never,
+          stateDir: root,
+          logsDir: path.join(root, "logs"),
+          homeDirectory: root,
+          platform: "linux",
+        });
+        return yield* fileSystem.readFileString(path.join(homePath, "settings.json"));
+      });
+
+      const trailingComma = '{ "permissions": { "allow": ["Bash"] }, }\n';
+      expect(yield* sync("broken", trailingComma)).toBe(trailingComma);
+      expect(
+        JSON.parse(yield* sync("bom", '\uFEFF{ "permissions": { "allow": ["Bash"] } }')),
+      ).toEqual({ permissions: { allow: ["Bash"] }, modelSettings: {} });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

@@ -19,6 +19,10 @@ export interface LocalModel {
 const DEFAULT_LOCAL_CONTEXT_WINDOW = 262_144;
 const FALLBACK_CONTEXT_WINDOW = 8_192;
 const CHUNK_BYTES = 1 << 20;
+// Lengths and counts come from the file. Real headers stay far below these, and a corrupt or
+// hostile one must not size a buffer or keep the scan reading through gigabytes of weights.
+const MAX_HEADER_BYTES = 64 * CHUNK_BYTES;
+const MAX_KEYS = 65_536;
 // GGUF scalar sizes by type id; 8 is string, 9 is array.
 const SCALAR_BYTES: Readonly<Record<number, number>> = {
   0: 1,
@@ -38,6 +42,7 @@ class Reader {
   private buffer = Buffer.alloc(0);
   private offset = 0;
   private filePosition = 0;
+  private consumed = 0;
   private readonly file: NodeFSP.FileHandle;
   constructor(file: NodeFSP.FileHandle) {
     this.file = file;
@@ -58,6 +63,8 @@ class Reader {
   }
 
   async bytes(count: number) {
+    this.consumed += count;
+    if (this.consumed > MAX_HEADER_BYTES) throw new Error("GGUF header too large");
     await this.ensure(count);
     const out = this.buffer.subarray(this.offset, this.offset + count);
     this.offset += count;
@@ -98,17 +105,18 @@ class Reader {
   }
 
   async integer(type: number) {
-    const raw = await this.bytes(SCALAR_BYTES[type] ?? 0);
     switch (type) {
       case 4:
-        return raw.readUInt32LE(0);
+        return (await this.bytes(4)).readUInt32LE(0);
       case 5:
-        return raw.readInt32LE(0);
+        return (await this.bytes(4)).readInt32LE(0);
       case 10:
-        return Number(raw.readBigUInt64LE(0));
+        return Number((await this.bytes(8)).readBigUInt64LE(0));
       case 11:
-        return Number(raw.readBigInt64LE(0));
+        return Number((await this.bytes(8)).readBigInt64LE(0));
       default:
+        // Any other type still has to be read past, or the next key starts inside this value.
+        await this.skip(type);
         return null;
     }
   }
@@ -122,6 +130,7 @@ export async function readGgufInfo(path: string): Promise<GgufInfo> {
     await reader.u32();
     await reader.u64();
     const keyCount = await reader.u64();
+    if (keyCount > MAX_KEYS) throw new Error("GGUF key count is not plausible");
     let architecture: string | null = null;
     let name: string | null = null;
     let contextLength: number | null = null;
@@ -160,7 +169,11 @@ function slugBase(fileName: string) {
 function localModelEntries(path: string, info: GgufInfo): LocalModel[] {
   const base = slugBase(NodePath.basename(path));
   const name = info.name ?? NodePath.basename(path).replace(/\.gguf$/i, "");
-  const trained = info.contextLength ?? FALLBACK_CONTEXT_WINDOW;
+  // The number comes from the file; one that is no size would be passed to the server as is.
+  const trained =
+    info.contextLength !== null && info.contextLength > 0
+      ? info.contextLength
+      : FALLBACK_CONTEXT_WINDOW;
   const windows =
     trained > DEFAULT_LOCAL_CONTEXT_WINDOW ? [DEFAULT_LOCAL_CONTEXT_WINDOW, trained] : [trained];
   return windows.map((contextWindow) => {

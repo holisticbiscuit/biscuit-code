@@ -20,6 +20,17 @@ function u32(value: number) {
   return out;
 }
 
+function u64(value: bigint) {
+  const out = Buffer.alloc(8);
+  out.writeBigUInt64LE(value);
+  return out;
+}
+
+// A GGUF v3 header: magic, version, tensor count, key count, then the keys.
+function ggufHeader(kv: ReadonlyArray<Buffer>, keyCount = BigInt(kv.length)) {
+  return Buffer.concat([Buffer.from("GGUF"), u32(3), u64(0n), u64(keyCount), ...kv]);
+}
+
 // Header of a GGUF v3 file: a string array before the keys we read, like a real tokenizer list.
 function fakeGguf(name: string, contextLength: number) {
   const arrayLength = Buffer.alloc(8);
@@ -38,10 +49,7 @@ function fakeGguf(name: string, contextLength: number) {
     Buffer.concat([ggufString("general.name"), u32(8), ggufString(name)]),
     Buffer.concat([ggufString("test-arch.context_length"), u32(4), u32(contextLength)]),
   ];
-  const counts = Buffer.alloc(16);
-  counts.writeBigUInt64LE(0n, 0);
-  counts.writeBigUInt64LE(BigInt(kv.length), 8);
-  return Buffer.concat([Buffer.from("GGUF"), u32(3), counts, ...kv]);
+  return ggufHeader(kv);
 }
 
 describe("ggufScan", () => {
@@ -69,6 +77,28 @@ describe("ggufScan", () => {
       name: "Big Model",
       contextLength: 1048576,
     });
+  });
+
+  it("reads on past a context length that is not an integer", async () => {
+    const path = NodePath.join(root, "nested", "text-context.bin");
+    await NodeFSP.writeFile(
+      path,
+      ggufHeader([
+        Buffer.concat([ggufString("general.architecture"), u32(8), ggufString("test-arch")]),
+        Buffer.concat([ggufString("test-arch.context_length"), u32(8), ggufString("4096")]),
+        Buffer.concat([ggufString("general.name"), u32(8), ggufString("Named")]),
+      ]),
+    );
+    expect(await readGgufInfo(path)).toEqual({ name: "Named", contextLength: null });
+  });
+
+  it("refuses lengths and counts no real header has, without reading them", async () => {
+    const path = NodePath.join(root, "nested", "hostile.bin");
+    // A key that claims to be 128 MiB long.
+    await NodeFSP.writeFile(path, ggufHeader([u64(128n * 1024n * 1024n)]));
+    await expect(readGgufInfo(path)).rejects.toThrow("GGUF header too large");
+    await NodeFSP.writeFile(path, ggufHeader([], 1n << 40n));
+    await expect(readGgufInfo(path)).rejects.toThrow("GGUF key count");
   });
 
   it("lists a default 256K entry and a max entry, skips shards, projectors and broken files", async () => {

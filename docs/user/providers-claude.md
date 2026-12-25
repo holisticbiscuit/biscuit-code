@@ -84,6 +84,7 @@ How it runs:
 
 - The instance has its own Claude config directory. If **CLAUDE_CONFIG_DIR path** is empty it uses `userdata/claude-local/<instance id>`, so your Anthropic sign-in is never used or changed.
 - When you send a message, T3 Code starts `llama-server` with the model's context size: `-np 1 -fa on -ctk q8_0 -ctv q8_0 --fit on --jinja`. Loading takes a few seconds. Picking the other size of the same model restarts the server. A size switch is refused while another thread's reply from the same instance is still running.
+- With more than one local instance, give each its own **Local server port** (8080 when empty). An instance refuses a port that another instance's server is using.
 - The server stops after **Stop local server after idle minutes** (15 by default) and when T3 Code quits. Its output goes to `userdata/logs/local-model-<instance id>.log`.
 - The context meter uses the model's real context size. Auto-compaction follows it, capped at 1,000,000 tokens.
 - Larger context sizes need more memory. When the model and its context don't fit in VRAM, `--fit on` moves part of the model to system RAM, and replies get much slower.
