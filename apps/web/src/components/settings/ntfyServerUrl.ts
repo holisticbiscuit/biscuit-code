@@ -9,7 +9,17 @@ export function isAllowedNtfyServerUrl(text: string): boolean {
     url.protocol === "http:" &&
     (host === "localhost" ||
       host.endsWith(".localhost") ||
-      host.startsWith("127.") ||
+      // An address, not a name such as 127.example.com; the URL parser has already checked its range.
+      /^127(\.\d+){3}$/.test(host) ||
       host === "::1")
   );
 }
+
+// 32 letters, so each random byte picks one without bias.
+const TOPIC_LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
+
+/** A topic nobody can guess (120 random bits): on a public ntfy server the topic is the only secret. */
+export const randomNtfyTopic = () =>
+  `biscuit-${Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) =>
+    TOPIC_LETTERS.charAt(byte & 31),
+  ).join("")}`;

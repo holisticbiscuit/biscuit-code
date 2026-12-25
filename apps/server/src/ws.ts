@@ -4715,15 +4715,6 @@ const layerWsRpc = (
                 (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
               ),
             ),
-          [WS_METHODS.projectsGraphifyQuery]: (input) =>
-            graphifyContext
-              .query(input)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationDispatchCommandError({ message: cause.message, cause }),
-                ),
-              ),
           [WS_METHODS.projectsGraphifyStatus]: (input) =>
             graphifyContext
               .status(input)
@@ -5306,7 +5297,10 @@ export const makeWsRoute = <E, R>(
       const connection: WsConnectionContext = {
         session,
         clientAnalyticsProps,
-        settingsClient: readSettingsClient(url.value),
+        settingsClient: {
+          ...readSettingsClient(url.value),
+          canWriteSettings: session.scopes.includes(AuthSettingsWriteScope),
+        },
         directFileAttachments: isDirectRouteRequest(request)
           ? {
               maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,

@@ -61,14 +61,41 @@ const turnContext = Effect.fn("test.turnContext")(function* (query = "how does a
   return yield* graphify.turnContext({ projectId, threadId, query });
 });
 
-it("passes the query as one argv entry, never through a shell", () => {
-  expect(GraphifyContext.graphifyQueryArgs('a "b" && c', "/p/graphify-out/graph.json")).toEqual([
+it("passes the query as one argv entry with no shell syntax left in it", () => {
+  const args = GraphifyContext.graphifyQueryArgs(
+    'x" & echo INJECTED & "y|%PATH%^<in>out',
+    "/p/graphify-out/graph.json",
+  );
+  expect(args).toEqual([
     "query",
-    'a "b" && c',
+    "x echo INJECTED y PATH in out",
     "--graph",
     "/p/graphify-out/graph.json",
   ]);
+  expect(args[1]).not.toMatch(/["&|%^<>]/);
 });
+
+it.effect("query answers empty when graphify finds no match (exit 4) or an ambiguous one (3)", () =>
+  Effect.gen(function* () {
+    const graphify = yield* GraphifyContext.GraphifyContext;
+    const empty = { status: "ok", output: "", truncated: false };
+    assert.deepStrictEqual(yield* graphify.query({ projectId, query: "q" }), empty);
+    assert.deepStrictEqual(yield* graphify.query({ projectId, query: "q" }), empty);
+    const error = yield* Effect.flip(graphify.query({ projectId, query: "q" }));
+    assert.strictEqual(error._tag, "GraphifyContextError");
+  }).pipe(
+    Effect.provide(
+      layerFor({
+        hasGraph: true,
+        run: () =>
+          Effect.succeed({
+            ...runOutput("No matching nodes found."),
+            code: [3, 4, 1][runs.count++] as ProcessRunner.ProcessRunOutput["code"],
+          }),
+      }),
+    ),
+  ),
+);
 
 it.effect("turnContext returns null when graph.json is missing", () =>
   Effect.gen(function* () {

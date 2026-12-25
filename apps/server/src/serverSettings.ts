@@ -180,6 +180,8 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** Left out, the client is treated as one that cannot change settings. */
+  readonly canWriteSettings?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -199,6 +201,9 @@ export function redactServerSettingsForClient(
       );
   return redactMcpServerSecrets({
     ...shaped,
+    // The topic is all that guards the push channel. Only a client that can set it needs to read it.
+    ntfyTopic:
+      client.canWriteSettings || shaped.ntfyTopic === "" ? shaped.ntfyTopic : SECRET_REDACTED,
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.

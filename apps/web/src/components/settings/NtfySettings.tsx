@@ -6,7 +6,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { PHONE_PUSH_TITLE } from "../phonePush";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { isAllowedNtfyServerUrl } from "./ntfyServerUrl";
+import { isAllowedNtfyServerUrl, randomNtfyTopic } from "./ntfyServerUrl";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
@@ -76,7 +76,8 @@ export function NtfySettings() {
       <SettingsRow
         {...setting("ntfy-topic")}
         description={
-          status ?? gt`Pushes go to this topic. Leave it empty to turn phone pushes off.`
+          status ??
+          gt`Pushes go to this topic. Anyone who knows the topic can read them (thread titles and file names), so pick one that cannot be guessed. Leave it empty to turn phone pushes off.`
         }
         serverScoped
         settingKeys={["ntfyTopic"]}
@@ -102,6 +103,16 @@ export function NtfySettings() {
                 if (mixed || value !== settings.ntfyTopic) updateSettings({ ntfyTopic: value });
               }}
             />
+            {/* Only while empty: a new topic cuts off the phone that subscribed to the old one. */}
+            {!mixed && settings.ntfyTopic === "" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => updateSettings({ ntfyTopic: randomNtfyTopic() })}
+              >
+                {gt({ context: "button, fills in a random ntfy topic" })`Generate`}
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"

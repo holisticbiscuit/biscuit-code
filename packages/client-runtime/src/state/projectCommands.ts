@@ -242,12 +242,6 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
-    graphifyQuery: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:projects:graphify-query",
-      tag: WS_METHODS.projectsGraphifyQuery,
-      scheduler: projectScheduler,
-      concurrency: { mode: "serial", key: ({ environmentId }) => `${environmentId}:graphify` },
-    }),
     graphifyStatus: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:graphify-status",
       tag: WS_METHODS.projectsGraphifyStatus,

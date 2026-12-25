@@ -1,8 +1,5 @@
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  ProjectGraphifyQueryResult,
-  ProjectGraphifyStatusResult,
-} from "@t3tools/contracts/project";
+import type { ProjectGraphifyStatusResult } from "@t3tools/contracts/project";
 import { formatGraphContext } from "@t3tools/shared/graphifyContext";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -25,7 +22,7 @@ const GRAPHIFY_SLOW_BACKOFF_MS = 10 * 60 * 1000;
 const GRAPHIFY_TURN_MAX_QUERY_CHARS = 1500;
 const GRAPHIFY_MAX_OUTPUT_BYTES = 16 * 1024;
 const GRAPHIFY_TURN_MAX_CHARS = 4 * 1024;
-const GRAPHIFY_REBUILD_TIMEOUT = "60 seconds";
+const GRAPHIFY_REBUILD_TIMEOUT = "15 minutes";
 const BUILD_LOG_TAIL_BYTES = 4096;
 const STALE_LOCK_MS = 3 * 60 * 60 * 1000;
 const BUILD_LOG_EXIT = /^=== .* exit (-?\d+)\s*$/;
@@ -35,9 +32,10 @@ export interface GraphifyInjection {
   readonly tokens: number;
 }
 
+// A graphify.cmd shim runs through cmd.exe, where a quote in the text ends the argument.
 export const graphifyQueryArgs = (query: string, graphPath: string) => [
   "query",
-  query,
+  query.replace(/[^\p{L}\p{N}_.\-/]+/gu, " "),
   "--graph",
   graphPath,
 ];
@@ -49,7 +47,14 @@ export class GraphifyContext extends Context.Service<
       readonly projectId: ProjectId;
       readonly query: string;
       readonly timeout?: Duration.Input;
-    }) => Effect.Effect<ProjectGraphifyQueryResult, GraphifyContextError>;
+    }) => Effect.Effect<
+      {
+        readonly status: "ok" | "missingGraph" | "missingGraphify";
+        readonly output: string;
+        readonly truncated: boolean;
+      },
+      GraphifyContextError
+    >;
     readonly turnContext: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
@@ -151,6 +156,10 @@ const make = Effect.gen(function* () {
       yield* Ref.set(cliMissing, result === null);
       if (result === null)
         return { status: "missingGraphify", output: "", truncated: false } as const;
+      // graphify exits 3 for an ambiguous name and 4 for no matching node: no answer, not a failure.
+      if (result.code === 3 || result.code === 4) {
+        return { status: "ok", output: "", truncated: false } as const;
+      }
       if (result.code !== 0) {
         return yield* failed(result.stderr.trim() || `graphify exited with code ${result.code}.`);
       }

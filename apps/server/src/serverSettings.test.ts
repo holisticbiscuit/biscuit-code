@@ -2856,3 +2856,15 @@ it.effect(
       ),
     ),
 );
+
+it("shows the ntfy topic only to a client that can change settings", () => {
+  const topicFor = (canWriteSettings: boolean, ntfyTopic: string) =>
+    ServerSettingsModule.redactServerSettingsForClient(
+      { ...DEFAULT_SERVER_SETTINGS, ntfyTopic },
+      { secretReferences: true, canWriteSettings },
+    ).ntfyTopic;
+  assert.equal(topicFor(true, "owner-topic"), "owner-topic");
+  assert.equal(topicFor(false, "owner-topic"), SECRET_REDACTED);
+  // An unset topic stays empty, so every client can tell that pushes are off.
+  assert.equal(topicFor(false, ""), "");
+});

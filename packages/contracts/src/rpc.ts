@@ -327,8 +327,6 @@ import {
 } from "./orchestrationV2.ts";
 import {
   ProjectCreateNewInput,
-  ProjectGraphifyQueryInput,
-  ProjectGraphifyQueryResult,
   ProjectGraphifyRebuildInput,
   ProjectGraphifyStatusInput,
   ProjectGraphifyStatusResult,
@@ -569,7 +567,6 @@ export const WS_METHODS = {
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
-  projectsGraphifyQuery: "projects.graphifyQuery",
   projectsGraphifyStatus: "projects.graphifyStatus",
   projectsGraphifyRebuild: "projects.graphifyRebuild",
   projectsMemoryList: "projects.memoryList",
@@ -1947,12 +1944,6 @@ const WsProjectsEnsureScratchRpc = Rpc.make(WS_METHODS.projectsEnsureScratch, {
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
-const WsProjectsGraphifyQueryRpc = Rpc.make(WS_METHODS.projectsGraphifyQuery, {
-  payload: ProjectGraphifyQueryInput,
-  success: ProjectGraphifyQueryResult,
-  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
-});
-
 const WsProjectsGraphifyStatusRpc = Rpc.make(WS_METHODS.projectsGraphifyStatus, {
   payload: ProjectGraphifyStatusInput,
   success: ProjectGraphifyStatusResult,
@@ -3090,7 +3081,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsSearchContentsRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsEnsureScratchRpc,
-  WsProjectsGraphifyQueryRpc,
   WsProjectsGraphifyStatusRpc,
   WsProjectsGraphifyRebuildRpc,
   WsProjectsMemoryListRpc,

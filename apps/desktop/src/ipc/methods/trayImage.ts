@@ -15,6 +15,20 @@ export const TrayImage = Schema.Struct({
   ),
 });
 
+const MAX_TRAY_PIXELS = 64;
+
+/** A few kilobytes of PNG can decode to hundreds of megabytes, so the header is read first. */
+export function fitsTray(image: string): boolean {
+  // The first 24 bytes of every PNG: signature, header length and tag, then width and height.
+  const header = Buffer.from(image.slice(image.indexOf(",") + 1).slice(0, 32), "base64");
+  return (
+    header.length === 24 &&
+    header.toString("latin1", 0, 16) === "\x89PNG\r\n\x1a\n\0\0\0\rIHDR" &&
+    header.readUInt32BE(16) <= MAX_TRAY_PIXELS &&
+    header.readUInt32BE(20) <= MAX_TRAY_PIXELS
+  );
+}
+
 const GREY_TOLERANCE = 8;
 
 /** The renderer draws white; grey pixels go black for a light taskbar, coloured ones stay. */
@@ -37,6 +51,7 @@ function applyTrayImage(image: string | null): void {
     setTrayImage(null);
     return;
   }
+  if (!fitsTray(image)) return;
   try {
     const source = Electron.nativeImage.createFromDataURL(image);
     if (source.isEmpty()) return;

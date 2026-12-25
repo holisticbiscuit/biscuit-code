@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isAllowedNtfyServerUrl } from "./ntfyServerUrl";
+import { isAllowedNtfyServerUrl, randomNtfyTopic } from "./ntfyServerUrl";
 
 describe("isAllowedNtfyServerUrl", () => {
   it("allows https anywhere and http to loopback", () => {
@@ -16,9 +16,16 @@ describe("isAllowedNtfyServerUrl", () => {
       "ftp://ntfy.sh",
       "http://169.254.169.254",
       "http://ntfy.example.com",
+      "http://127.evil.com",
       "https://user:pass@ntfy.sh",
     ]) {
       expect(isAllowedNtfyServerUrl(text), text).toBe(false);
     }
   });
+});
+
+it("makes a topic ntfy accepts that differs on every call", () => {
+  const topics = Array.from({ length: 20 }, randomNtfyTopic);
+  for (const topic of topics) expect(topic).toMatch(/^biscuit-[a-z2-7]{24}$/);
+  expect(new Set(topics).size).toBe(20);
 });
