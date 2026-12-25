@@ -117,15 +117,42 @@ const addedLines = (before: string, after: string) => {
     .join("\n");
 };
 
-/** Known names the added code calls, skipping its own new definitions. */
-const callsIn = (text: string, known: ReadonlySet<string>, own: ReadonlyArray<string>) => {
+/** Every name the added code calls. */
+const callsIn = (text: string) => {
   const names = new Set<string>();
   for (const match of text.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*\(/g)) {
-    const name = match[1] ?? "";
-    if (known.has(name) && !own.includes(name) && !GENERIC.has(name.toLowerCase())) names.add(name);
+    if (match[1]) names.add(match[1]);
   }
   return [...names];
 };
+
+/** What one edit of a source file did, as names: a transcript's edits stay small to keep. */
+export interface EditDigest {
+  readonly file: string;
+  /** Names the edit defines that the file did not have. */
+  readonly created: ReadonlyArray<string>;
+  /** Every name the edited text defines. */
+  readonly defined: ReadonlyArray<string>;
+  /** Names its added lines call. */
+  readonly calls: ReadonlyArray<string>;
+}
+
+/** Undefined for a file that is not source code. */
+export function digestEdit(edit: {
+  readonly file: string;
+  readonly before: string;
+  readonly after: string;
+}): EditDigest | undefined {
+  if (!isSource(edit.file)) return undefined;
+  const oldDefinitions = definitionsIn(edit.file, edit.before);
+  const defined = definitionsIn(edit.file, edit.after);
+  return {
+    file: edit.file,
+    created: defined.filter((name) => !oldDefinitions.includes(name)),
+    defined,
+    calls: callsIn(addedLines(edit.before, edit.after)),
+  };
+}
 
 export interface ReuseTally {
   readonly reused: ReadonlySet<string>;
@@ -135,19 +162,18 @@ export interface ReuseTally {
 export const EMPTY_REUSE_TALLY: ReuseTally = { reused: new Set(), created: new Set() };
 
 /** Folds one successful Edit/Write of a source file into the tally, as ponytail's band does. */
-export function tallyEdit(
+export function tallyDigest(
   tally: ReuseTally,
-  edit: { readonly file: string; readonly before: string; readonly after: string },
+  digest: EditDigest,
   known: ReadonlySet<string>,
 ): ReuseTally {
-  if (!isSource(edit.file)) return tally;
-  const oldDefinitions = definitionsIn(edit.file, edit.before);
-  const newDefinitions = definitionsIn(edit.file, edit.after);
-  const created = newDefinitions.filter((name) => !oldDefinitions.includes(name));
-  const reused = callsIn(addedLines(edit.before, edit.after), known, newDefinitions);
+  // Known names the added code calls, skipping its own new definitions.
+  const reused = digest.calls.filter(
+    (name) => known.has(name) && !digest.defined.includes(name) && !GENERIC.has(name.toLowerCase()),
+  );
   return {
     reused: new Set([...tally.reused, ...reused]),
-    created: new Set([...tally.created, ...created]),
+    created: new Set([...tally.created, ...digest.created]),
   };
 }
 

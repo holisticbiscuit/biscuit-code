@@ -1032,6 +1032,20 @@ describe("context categories on the wire", () => {
     ]);
   });
 
+  it("keeps them on the latest turn that has any, past a newer turn without usage", () => {
+    // A turn that just started or was interrupted has no usage; clients read the one before it.
+    const started = { id: "started", startedAt: DateTime.makeUnsafe("2026-08-13T00:10:00.000Z") };
+    const projected = projectThreadProjectionForWire(
+      { ...projection, providerTurns: [...projection.providerTurns, started] } as never,
+      { keepLatestContextCategories: true },
+    );
+    expect(projected.providerTurns.map((t) => t.tokenUsage?.categories)).toEqual([
+      undefined,
+      categories,
+      undefined,
+    ]);
+  });
+
   it("strips categories from a live turn update", () => {
     const item = {
       kind: "event",

@@ -1,6 +1,12 @@
 import { expect, it } from "vite-plus/test";
 
-import { EMPTY_REUSE_TALLY, parseDefinitions, reusePercent, tallyEdit } from "./reuse.ts";
+import {
+  digestEdit,
+  EMPTY_REUSE_TALLY,
+  parseDefinitions,
+  reusePercent,
+  tallyDigest,
+} from "./reuse.ts";
 
 it("counts calls to existing definitions as reuse and new ones as created, like ponytail", () => {
   const known = parseDefinitions(
@@ -13,30 +19,28 @@ it("counts calls to existing definitions as reuse and new ones as created, like 
   );
   expect([...known].toSorted()).toEqual(["formatPrice", "parseDate", "slugify"]);
 
-  let tally = tallyEdit(
-    EMPTY_REUSE_TALLY,
-    {
-      file: "src\\cart.ts",
-      before: "const total = 0;",
-      after: [
-        "const total = 0;",
-        "export function cartLabel(cart: Cart) {",
-        "  return formatPrice(cart.total) + parseDate(cart.at) + run(cart);",
-        "}",
-      ].join("\n"),
-    },
-    known,
-  );
+  const edit = digestEdit({
+    file: "src\\cart.ts",
+    before: "const total = 0;",
+    after: [
+      "const total = 0;",
+      "export function cartLabel(cart: Cart) {",
+      "  return formatPrice(cart.total) + parseDate(cart.at) + run(cart);",
+      "}",
+    ].join("\n"),
+  });
+  const tally = tallyDigest(EMPTY_REUSE_TALLY, edit!, known);
   expect([...tally.reused].toSorted()).toEqual(["formatPrice", "parseDate"]);
   expect([...tally.created]).toEqual(["cartLabel"]);
   expect(reusePercent(tally)).toBe(67);
 
   // Tests and non-source files never count.
-  tally = tallyEdit(
-    tally,
-    { file: "src/cart.test.ts", before: "", after: "export function helper() { formatPrice(1) }" },
-    known,
-  );
-  expect(reusePercent(tally)).toBe(67);
+  expect(
+    digestEdit({
+      file: "src/cart.test.ts",
+      before: "",
+      after: "export function helper() { formatPrice(1) }",
+    }),
+  ).toBeUndefined();
   expect(reusePercent(EMPTY_REUSE_TALLY)).toBeUndefined();
 });

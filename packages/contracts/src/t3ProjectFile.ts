@@ -50,7 +50,7 @@ export const T3ProjectFileScript = Schema.Struct({
   runAfterTurn: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "When true, the script runs after every completed agent turn. If it fails, the failure is sent back to the agent, up to 2 times in a row.",
+        "When true, the script runs after every completed agent turn. If it fails, the failure is sent back to the agent once; a second failure in a row is not.",
     }),
   ),
   stopOnSettle: Schema.optionalKey(

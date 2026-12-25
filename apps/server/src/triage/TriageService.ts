@@ -52,6 +52,10 @@ const describeClient = (client: AuthClientPresentationMetadata) =>
     .filter((part) => part !== undefined)
     .join(" ");
 
+// A stable Biscuit Code release is tagged `biscuit-v<version>`, a beta `v<version>`
+// (scripts/release-fork.ts).
+const releaseTags = (version: string) => [`biscuit-v${version}`, `v${version}`];
+
 /** Picks the release tag for `version`, or `main` when the build has no tag. */
 export const pickSourceRef = (lsRemoteOutput: string, version: string) => {
   const commits = new Map(
@@ -61,10 +65,11 @@ export const pickSourceRef = (lsRemoteOutput: string, version: string) => {
       .filter((fields): fields is [string, string] => fields.length === 2)
       .map(([commit, ref]) => [ref, commit]),
   );
-  const tag = `v${version}`;
-  // Annotated tags list the tag object first and the commit as `^{}`.
-  const tagCommit = commits.get(`refs/tags/${tag}^{}`) ?? commits.get(`refs/tags/${tag}`);
-  if (tagCommit !== undefined) return { ref: tag, commit: tagCommit };
+  for (const tag of releaseTags(version)) {
+    // Annotated tags list the tag object first and the commit as `^{}`.
+    const tagCommit = commits.get(`refs/tags/${tag}^{}`) ?? commits.get(`refs/tags/${tag}`);
+    if (tagCommit !== undefined) return { ref: tag, commit: tagCommit };
+  }
   const mainCommit = commits.get("refs/heads/main");
   return mainCommit === undefined ? undefined : { ref: "main", commit: mainCommit };
 };
@@ -130,11 +135,16 @@ const make = Effect.gen(function* () {
   let releaseSource: { readonly ref: string; readonly commit: string } | undefined;
   const resolveSource = Effect.fn("TriageService.resolveSource")(function* () {
     if (releaseSource !== undefined) return releaseSource;
-    const tag = `refs/tags/v${serverVersion}`;
+    const tags = releaseTags(serverVersion).map((tag) => `refs/tags/${tag}`);
     const listed = yield* runGit(
       "resolveSourceRef",
       sourceDir,
-      ["ls-remote", T3CODE_REPOSITORY_URL, tag, `${tag}^{}`, "refs/heads/main"],
+      [
+        "ls-remote",
+        T3CODE_REPOSITORY_URL,
+        ...tags.flatMap((tag) => [tag, `${tag}^{}`]),
+        "refs/heads/main",
+      ],
       // Triage still starts without source; a dead network should not stall it.
       5_000,
     );

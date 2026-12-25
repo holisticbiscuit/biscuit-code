@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,10 +23,11 @@ export const TURN_CHECK_MAX_RETRIES = 1;
 const TURN_CHECK_OUTPUT_LINES = 60;
 const TURN_CHECK_TIMEOUT = "15 minutes";
 const TURN_CHECK_MESSAGE_PREFIX = "turn-check:";
+const SESSION_COMMAND = /^\/(?:compact|ponytail|goal|clear)(?:\s|$)/;
 
 type CheckableThread = Pick<
   OrchestrationV2AppThread,
-  "archivedAt" | "deletedAt" | "settledOverride" | "lineage" | "workflowRun"
+  "archivedAt" | "deletedAt" | "settledOverride" | "snoozedUntil" | "lineage" | "workflowRun"
 >;
 
 /** Only a top-level thread the user is still working in gets a check after a turn. */
@@ -33,6 +35,7 @@ export function turnCheckApplies(
   run: Pick<OrchestrationV2Run, "status">,
   thread: CheckableThread,
   otherRunsActive: boolean,
+  nowMs: number,
 ): boolean {
   return (
     run.status === "completed" &&
@@ -40,6 +43,7 @@ export function turnCheckApplies(
     thread.archivedAt === null &&
     thread.deletedAt === null &&
     thread.settledOverride !== "settled" &&
+    !(thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs) &&
     thread.lineage.relationshipToParent === null &&
     thread.lineage.sideChat !== true &&
     thread.lineage.workflowStep !== true &&
@@ -95,17 +99,34 @@ const make = Effect.gen(function* () {
   const check = Effect.fn("TurnCheckReactor.check")(function* (run: OrchestrationV2Run) {
     const threadId = run.threadId;
     if (checkedRuns.get(threadId) === run.id) return;
-    // A run our own report started continues the cap; any other run is the user's turn.
-    if (!run.userMessageId.startsWith(TURN_CHECK_MESSAGE_PREFIX)) failures.delete(threadId);
-    const thread = yield* projections.getThread(threadId);
-    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
-    // A queued follow-up turn will be checked when it finishes.
-    const otherRunsActive = runs.some(
-      (other) =>
-        other.id !== run.id &&
-        ["preparing", "queued", "starting", "running", "waiting"].includes(other.status),
-    );
-    if (!turnCheckApplies(run, thread, otherRunsActive)) return;
+    // A run our own report started continues the cap.
+    if (!run.userMessageId.startsWith(TURN_CHECK_MESSAGE_PREFIX)) {
+      const message = (yield* projections.getMessagesById(threadId, [run.userMessageId])).get(
+        run.userMessageId,
+      );
+      // These manage the session, typed or sent by the app or idle compaction, and leave no work
+      // to check: a report would make the agent edit when nobody asked. A skill command that
+      // edits code, such as /simplify, is still checked.
+      if (message !== undefined && SESSION_COMMAND.test(message.text.trimStart())) return;
+      // Only someone speaking gives new retries; server continuations and wakes do not.
+      if (message?.createdBy === "user" || message?.creationSource === "mcp") {
+        failures.delete(threadId);
+      }
+    }
+    const applicableThread = Effect.gen(function* () {
+      const thread = yield* projections.getThread(threadId);
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      // A queued follow-up turn will be checked when it finishes.
+      const otherRunsActive = runs.some(
+        (other) =>
+          other.id !== run.id &&
+          ["preparing", "queued", "starting", "running", "waiting"].includes(other.status),
+      );
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      return turnCheckApplies(run, thread, otherRunsActive, nowMs) ? thread : undefined;
+    });
+    const thread = yield* applicableThread;
+    if (thread === undefined) return;
     checkedRuns.set(threadId, run.id);
     const project = Option.getOrUndefined(yield* projectStore.getShell(thread.projectId));
     if (project === undefined) return;
@@ -138,6 +159,9 @@ const make = Effect.gen(function* () {
     });
     if (action.type === "reset") failures.delete(threadId);
     if (action.type !== "report" || completion.exitCode === null) return;
+    // The script can run for minutes; a report would bring back a thread the user settled or
+    // snoozed meanwhile.
+    if ((yield* applicableThread) === undefined) return;
     failures.set(threadId, action.failures);
     yield* engine.dispatch({
       type: "message.dispatch",

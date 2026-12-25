@@ -28,6 +28,14 @@ it("clones the server's release tag, peeling annotated tags to their commit", ()
     pickSourceRef(`${MAIN}\n1111111\trefs/tags/v0.1.1\n2222222\trefs/tags/v0.1.1^{}\n`, "0.1.1"),
     { ref: "v0.1.1", commit: "2222222" },
   );
+  // A stable Biscuit Code release is tagged `biscuit-v<version>`; a plain `v` tag is a beta.
+  assert.deepEqual(
+    pickSourceRef(
+      `${MAIN}\n3333333\trefs/tags/v1.10.0\n4444444\trefs/tags/biscuit-v1.10.0\n`,
+      "1.10.0",
+    ),
+    { ref: "biscuit-v1.10.0", commit: "4444444" },
+  );
 });
 
 const TestLayer = GitVcsDriver.layer.pipe(
@@ -37,16 +45,18 @@ const TestLayer = GitVcsDriver.layer.pipe(
 );
 
 const RELEASE_COMMIT = "7027b1f";
+const STABLE_TAG = `refs/tags/biscuit-v${packageJson.version}`;
 
 /** The service over a stub git that answers each command with `answer`. */
 const makeTriage = (
   answer: (
     command: string,
     input: GitVcsDriver.ExecuteGitInput,
-  ) => Effect.Effect<string, GitCommandError> = (command) =>
+  ) => Effect.Effect<string, GitCommandError> = (command, input) =>
     Effect.succeed(
-      command === "ls-remote"
-        ? `${RELEASE_COMMIT}\trefs/tags/v${packageJson.version}\n`
+      // A remote lists only the refs it was asked for.
+      command === "ls-remote" && input.args.includes(STABLE_TAG)
+        ? `${RELEASE_COMMIT}\t${STABLE_TAG}\n`
         : command === "rev-parse"
           ? `${RELEASE_COMMIT}\n`
           : "",

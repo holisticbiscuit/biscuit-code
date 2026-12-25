@@ -43,14 +43,14 @@ where they apply: the server version in the context file, or `serverVersion` fro
 `<origin>/.well-known/t3/environment` when a local server is running. If neither
 the user nor the machine can tell you the version, say it is unknown. Do not guess.
 
-Clone the repo at the release tag for that version (`v` followed by the version,
-such as `v0.0.42`), into the source cache directory named in the context file,
-one subdirectory per commit hash:
+Clone the repo at the release tag for that version (`biscuit-v` followed by the
+version, such as `biscuit-v1.10.0`; for a beta, `v` followed by the version), into
+the source cache directory named in the context file, one subdirectory per commit hash:
 
     git clone --depth 1 --filter=blob:none --branch <release-tag> \
       https://github.com/holisticbiscuit/biscuit-code <source-cache-dir>/<hash>
 
-If the tag does not exist (nightly builds), clone `main` instead, and treat file
+If the tag does not exist (unreleased builds), clone `main` instead, and treat file
 and line references as approximate: the user's build may not match `main`
 exactly. If the target directory already exists from an earlier triage run,
 reuse it instead of cloning again. Before cloning, delete other entries in the

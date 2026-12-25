@@ -732,6 +732,8 @@ function projectProviderTurnsForWire(
   if (keepLatest) {
     let latestStart = Number.NEGATIVE_INFINITY;
     turns.forEach((turn, index) => {
+      // A turn that just started or was interrupted has none; clients read the one before it.
+      if (turn.tokenUsage?.categories === undefined) return;
       const start =
         turn.startedAt === null ? Number.NEGATIVE_INFINITY : DateTime.toEpochMillis(turn.startedAt);
       if (start >= latestStart) {
