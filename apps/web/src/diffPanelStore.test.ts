@@ -76,6 +76,27 @@ describe("diffPanelStore", () => {
     });
   });
 
+  it("keeps a turn range when the view narrows to one repository", () => {
+    const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+    const store = useDiffPanelStore.getState();
+    store.selectTurnRange(ref, latestTurnId, previousTurnId);
+    store.selectTurnRepository(ref, latestTurnId, "packages/app");
+    expect(useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)]).toMatchObject({
+      turnId: latestTurnId,
+      repository: "packages/app",
+      fromRunId: previousTurnId,
+    });
+
+    store.selectTurnRepository(ref, latestTurnId, null);
+    expect(useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)]).toEqual({
+      kind: "turn",
+      turnId: latestTurnId,
+      filePath: null,
+      revealRequestId: 0,
+      fromRunId: previousTurnId,
+    });
+  });
+
   it("refreshes a live tool-call target when its source item completes", () => {
     const target = {
       threadId: ThreadId.make("child"),

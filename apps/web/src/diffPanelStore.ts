@@ -205,6 +205,11 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
                 filePath: null,
                 revealRequestId: previous?.kind === "turn" ? previous.revealRequestId : 0,
                 ...(repository === null ? {} : { repository }),
+                ...(previous?.kind === "turn" &&
+                previous.turnId === turnId &&
+                previous.fromRunId !== undefined
+                  ? { fromRunId: previous.fromRunId }
+                  : {}),
               },
             },
           };

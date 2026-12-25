@@ -20,3 +20,11 @@ export function resolveCheckpointRange(
   }
   return { fromTurnCount: Math.max(0, toTurnCount - 1), toTurnCount, fromTurn: null };
 }
+
+/** The earlier turns a range ending at `selected` can start from; the range includes the one picked. */
+export function compareFromTurns<T extends RangeTurn>(
+  selected: RangeTurn,
+  turns: ReadonlyArray<T>,
+): T[] {
+  return turns.filter((turn) => turn.checkpointTurnCount < selected.checkpointTurnCount);
+}

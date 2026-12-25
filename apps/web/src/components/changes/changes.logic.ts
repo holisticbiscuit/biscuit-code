@@ -6,6 +6,13 @@ export interface ChangesFolder {
   readonly threads: ReadonlyArray<{ readonly id: ThreadId; readonly title: string }>;
 }
 
+/** Status for a board row: with the file list it shows, and without a remote poller per folder. */
+export const folderStatusInput = (cwd: string) => ({
+  cwd,
+  omitWorkingTreeFiles: false,
+  includeRemote: false,
+});
+
 /** Folders that live threads work in: a worktree, else the project's workspace root. */
 export function groupThreadsByFolder(
   threads: ReadonlyArray<{

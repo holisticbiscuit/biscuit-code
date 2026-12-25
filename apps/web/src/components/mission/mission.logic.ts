@@ -41,7 +41,19 @@ export interface MissionEntry {
   readonly lastVisitedAt: string | undefined;
 }
 
-/** The threads that matter right now: unarchived, awake and in one of the mission groups, newest first. */
+const activityAt = (thread: EnvironmentThreadShell) =>
+  Date.parse(resolveThreadActivityTimestamp(thread) ?? "") || 0;
+
+/** When the thread's open request or wait began. One without such a time sorts after the rest. */
+const waitingSince = (thread: EnvironmentThreadShell) =>
+  thread.source.pendingRuntimeRequest?.createdAt.epochMilliseconds ??
+  (Date.parse(thread.pendingUserInputAt ?? "") || Number.POSITIVE_INFINITY);
+
+/**
+ * The threads that matter right now: unarchived, awake and in one of the mission groups. Those that
+ * need the user come first, longest waiting first: a new one lands below, so it never moves an
+ * approval the user is about to click. The rest are newest first.
+ */
 export function collectMissionThreads(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   delegatedUnderParent: ReadonlySet<string>,
@@ -66,11 +78,15 @@ export function collectMissionThreads(
   );
   return !sorted
     ? entries
-    : entries.sort(
-        (a, b) =>
-          (Date.parse(resolveThreadActivityTimestamp(b.thread) ?? "") || 0) -
-          (Date.parse(resolveThreadActivityTimestamp(a.thread) ?? "") || 0),
-      );
+    : entries.sort((a, b) => {
+        const aNeeds = a.group === "needs";
+        if (aNeeds !== (b.group === "needs")) return aNeeds ? -1 : 1;
+        return aNeeds
+          ? // Two threads without a time give NaN, and fall through to their activity.
+            waitingSince(a.thread) - waitingSince(b.thread) ||
+              activityAt(a.thread) - activityAt(b.thread)
+          : activityAt(b.thread) - activityAt(a.thread);
+      });
 }
 
 /** Threads waiting on the user; read by the sidebar entry, so it holds a number, not the list. */

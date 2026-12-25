@@ -17,7 +17,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { groupThreadsByFolder, type ChangesFolder } from "./changes.logic";
+import { folderStatusInput, groupThreadsByFolder, type ChangesFolder } from "./changes.logic";
 
 const MAX_FILES_SHOWN = 8;
 
@@ -35,7 +35,7 @@ const folderStatusesAtom = Atom.family((key: string) => {
       const result = get(
         vcsEnvironment.status({
           environmentId: folder.environmentId as EnvironmentId,
-          input: { cwd: folder.cwd },
+          input: folderStatusInput(folder.cwd),
         }),
       );
       return {

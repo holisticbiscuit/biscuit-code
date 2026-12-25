@@ -39,6 +39,9 @@ export function ComposerToolChips({
   });
   const composerFloatingLayerProps = useComposerMenuProps();
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY);
+  // A switch sends every skill's state as this render knows it, so a second one sent before the
+  // first comes back would undo it.
+  const [switching, setSwitching] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   // The server rejects a skill change while any run or request is open, not only while working.
   const blocked = threadHasUnfinishedWork(thread);
@@ -83,6 +86,8 @@ export function ComposerToolChips({
   const overrides: ThreadToolOverrides = thread.source.toolOverrides ?? {};
   const isOn = (name: string) => overrides.skills?.[name] !== false;
   const toggle = async (name: string) => {
+    if (switching) return;
+    setSwitching(true);
     const result = await setToolOverrides({
       environmentId,
       input: {
@@ -90,6 +95,7 @@ export function ComposerToolChips({
         toolOverrides: { ...overrides, skills: { ...overrides.skills, [name]: !isOn(name) } },
       },
     });
+    setSwitching(false);
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
@@ -116,6 +122,8 @@ export function ComposerToolChips({
             data-tool-chip
             aria-pressed={on}
             disabled={blocked}
+            // Not `disabled`: that takes keyboard focus off the chip that was just switched.
+            aria-disabled={switching || undefined}
             aria-label={
               blocked ? gt`${{ name }}: skills can switch once this turn finishes` : undefined
             }
@@ -123,7 +131,7 @@ export function ComposerToolChips({
             {...(out ? { inert: true, tabIndex: -1, "aria-hidden": true } : {})}
             onClick={() => void toggle(name)}
             className={cn(
-              "shrink-0 rounded-md border px-1.5 py-0.5 disabled:opacity-50",
+              "shrink-0 rounded-md border px-1.5 py-0.5 disabled:opacity-50 aria-disabled:opacity-50",
               on
                 ? "border-border text-foreground"
                 : "border-dashed border-border/60 text-muted-foreground line-through",
@@ -157,7 +165,7 @@ export function ComposerToolChips({
             <MenuCheckboxItem
               key={name}
               checked={isOn(name)}
-              disabled={blocked}
+              disabled={blocked || switching}
               onCheckedChange={() => void toggle(name)}
             >
               {name}

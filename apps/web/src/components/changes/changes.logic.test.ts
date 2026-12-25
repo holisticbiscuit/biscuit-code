@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
-import { groupThreadsByFolder } from "./changes.logic";
+import { folderStatusInput, groupThreadsByFolder } from "./changes.logic";
 
 const env = "e1" as EnvironmentId;
 const project = "p1" as ProjectId;
@@ -35,4 +35,12 @@ it("groups threads sharing a folder and skips archived and subagent threads", ()
     ["/root", ["a", "b"]],
     ["/wt", ["c"]],
   ]);
+});
+
+it("asks for the file list, which the board shows, and for nothing from the remote", () => {
+  expect(folderStatusInput("/root")).toEqual({
+    cwd: "/root",
+    omitWorkingTreeFiles: false,
+    includeRemote: false,
+  });
 });

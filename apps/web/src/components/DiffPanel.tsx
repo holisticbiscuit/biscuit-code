@@ -1,4 +1,4 @@
-import { resolveCheckpointRange } from "../lib/checkpointRange";
+import { compareFromTurns, resolveCheckpointRange } from "../lib/checkpointRange";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -1469,24 +1469,19 @@ export default function DiffPanel({
                         <T>Previous turn</T>
                       </span>
                     </DropdownMenuRadioItem>
-                    {orderedTurnDiffSummaries
-                      .filter(
-                        (summary) =>
-                          summary.checkpointTurnCount < selectedTurn.checkpointTurnCount - 1,
-                      )
-                      .map((summary) => (
-                        <DropdownMenuRadioItem
-                          key={summary.runId}
-                          value={`turn:${summary.runId}`}
-                          closeOnClick
-                        >
-                          <span>
-                            <T>
-                              Turn <Var>{summary.checkpointTurnCount}</Var>
-                            </T>
-                          </span>
-                        </DropdownMenuRadioItem>
-                      ))}
+                    {compareFromTurns(selectedTurn, orderedTurnDiffSummaries).map((summary) => (
+                      <DropdownMenuRadioItem
+                        key={summary.runId}
+                        value={`turn:${summary.runId}`}
+                        closeOnClick
+                      >
+                        <span>
+                          <T>
+                            Turn <Var>{summary.checkpointTurnCount}</Var>
+                          </T>
+                        </span>
+                      </DropdownMenuRadioItem>
+                    ))}
                   </DropdownMenuRadioGroup>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>

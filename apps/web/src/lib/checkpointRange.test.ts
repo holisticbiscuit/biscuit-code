@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveCheckpointRange } from "./checkpointRange";
+import { compareFromTurns, resolveCheckpointRange } from "./checkpointRange";
 
 const turns = [1, 2, 3, 4].map((count) => ({ runId: `r${count}`, checkpointTurnCount: count }));
 
@@ -22,5 +22,14 @@ describe("resolveCheckpointRange", () => {
     expect(resolveCheckpointRange(turns[1]!, turns, "r4").fromTurn).toBeNull();
     expect(resolveCheckpointRange(turns[1]!, turns, "r2").fromTurn).toBeNull();
     expect(resolveCheckpointRange(turns[1]!, turns, "gone").fromTurn).toBeNull();
+  });
+
+  it("offers every earlier turn to compare from, the one before the selected turn too", () => {
+    const offered = compareFromTurns(turns[3]!, turns);
+    expect(offered.map((turn) => turn.runId)).toEqual(["r1", "r2", "r3"]);
+    // Each offer is a range of its own: r3 covers turns 3 and 4, which "previous" (4 alone) does not.
+    expect(
+      offered.map((turn) => resolveCheckpointRange(turns[3]!, turns, turn.runId).fromTurnCount),
+    ).toEqual([0, 1, 2]);
   });
 });
