@@ -1171,7 +1171,7 @@ export interface DesktopBridge {
   /** A chip beside the cursor while a drag is outside the app's windows; `null` removes it. */
   setDragGhost?: (payload: {
     label: string | null;
-  }) => Promise<{ readonly x: number; readonly y: number } | null>;
+  }) => Promise<{ readonly x: number; readonly y: number; readonly raised?: boolean } | null>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;

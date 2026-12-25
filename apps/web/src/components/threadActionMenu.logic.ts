@@ -499,7 +499,8 @@ export function buildSidebarThreadMenuItems(
       ),
     ],
     [
-      ...(state.canOpenSplit
+      // A thread in its own window stays there; a pane for it would close at once.
+      ...(state.canOpenSplit && !state.isPoppedOut
         ? [{ id: "open-split" as const, label: resolve(msg("Open in split view")) }]
         : []),
       ...(state.canPopout

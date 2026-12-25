@@ -12,7 +12,10 @@ export const DragGhost = Schema.Struct({
 export const setDragGhostMethod = DesktopIpc.makeIpcMethod({
   channel: SET_DRAG_GHOST_CHANNEL,
   payload: DragGhost,
-  // The cursor on the screen; the page cannot tell it once the cursor leaves its window.
-  result: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
+  // The cursor on the screen; the page cannot tell it once the cursor leaves its window. `raised`
+  // says this drag brought the pop-out windows to the front, which gives no window focus.
+  result: Schema.NullOr(
+    Schema.Struct({ x: Schema.Number, y: Schema.Number, raised: Schema.Boolean }),
+  ),
   handler: ({ label }) => Effect.sync(() => setDragGhost(label)),
 });

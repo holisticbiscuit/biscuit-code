@@ -46,6 +46,7 @@ import {
   useThreadPopoutStore,
   type ThreadPopout,
 } from "../threadPopoutStore";
+import { BackgroundThreadContext } from "./chat/backgroundThread";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
@@ -226,23 +227,26 @@ function ThreadPopoutPane({
         }}
       >
         <ComposerHandleContext value={composerRef}>
-          {/* One key across the draft's promotion, so the chat and its composer stay mounted. */}
-          {draftId !== null ? (
-            <ChatView
-              key={popout.key}
-              draftId={draftId}
-              environmentId={threadRef.environmentId}
-              threadId={threadRef.threadId}
-              routeKind="draft"
-            />
-          ) : (
-            <ChatView
-              key={popout.key}
-              environmentId={threadRef.environmentId}
-              threadId={threadRef.threadId}
-              routeKind="server"
-            />
-          )}
+          {/* The window's keys go to the pane the user works in, as in the main window's split. */}
+          <BackgroundThreadContext value={!active}>
+            {/* One key across the draft's promotion, so the chat and its composer stay mounted. */}
+            {draftId !== null ? (
+              <ChatView
+                key={popout.key}
+                draftId={draftId}
+                environmentId={threadRef.environmentId}
+                threadId={threadRef.threadId}
+                routeKind="draft"
+              />
+            ) : (
+              <ChatView
+                key={popout.key}
+                environmentId={threadRef.environmentId}
+                threadId={threadRef.threadId}
+                routeKind="server"
+              />
+            )}
+          </BackgroundThreadContext>
         </ComposerHandleContext>
       </SplitPaneContext>
     </div>

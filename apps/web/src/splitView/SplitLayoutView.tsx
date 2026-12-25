@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
@@ -9,8 +10,10 @@ import {
 } from "react";
 
 import { SidebarInset } from "../components/ui/sidebar";
+import { useComposerDraftStore } from "../composerDraftStore";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { cn } from "../lib/utils";
+import { revealThreadPopout } from "../threadPopoutStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import { navigateToTarget } from "./navigateToTarget";
 import { SplitPane } from "./SplitPane";
@@ -94,6 +97,13 @@ export function SplitResizeHandle({
   );
 }
 
+/** Raises the window of a thread or draft that has its own, and says whether it has one. */
+function revealPopoutOf(target: ThreadRouteTarget): boolean {
+  if (target.kind === "server") return revealThreadPopout(target.threadRef);
+  const draft = useComposerDraftStore.getState().getDraftSession(target.draftId);
+  return draft !== null && revealThreadPopout(scopeThreadRef(draft.environmentId, draft.threadId));
+}
+
 export function SplitLayout({
   shownTarget,
   background,
@@ -108,7 +118,10 @@ export function SplitLayout({
 
   const mirrorRoute = useStableCallback((key: string | null) => {
     const store = useSplitViewStore.getState();
-    if (key !== null && shownTarget) return store.syncActiveTarget(shownTarget);
+    // A thread in its own window stays there: that window comes forward, and the route goes back
+    // to the active pane, which would otherwise take the thread and close for it.
+    if (key !== null && shownTarget && !revealPopoutOf(shownTarget))
+      return store.syncActiveTarget(shownTarget);
     const active = store.layout.activePaneId
       ? findPane(store.layout, store.layout.activePaneId)
       : null;

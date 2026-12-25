@@ -15,6 +15,8 @@ let shownLabel: string | null = null;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 let lastPoint: Electron.Point | null = null;
 let stopWatchingTaskbar: (() => void) | null = null;
+// This drag brought the pop-out windows to the front from the taskbar.
+let raised = false;
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -51,6 +53,7 @@ function hide() {
   expiry = null;
   shownLabel = null;
   lastPoint = null;
+  raised = false;
   stopWatchingTaskbar?.();
   stopWatchingTaskbar = null;
   // A fresh window per drag, so nothing hidden lingers and keeps the app from quitting.
@@ -67,7 +70,9 @@ const ghostUrl = (label: string) =>
  * the cursor itself, and returns it, because the page's screen point is off in a zoomed window and
  * on a display with another scale.
  */
-export function setDragGhost(label: string | null): Electron.Point | null {
+export function setDragGhost(
+  label: string | null,
+): (Electron.Point & { readonly raised: boolean }) | null {
   if (label === null) {
     hide();
     return null;
@@ -82,7 +87,7 @@ export function setDragGhost(label: string | null): Electron.Point | null {
       void ghost.loadURL(ghostUrl(label));
     }
     place(ghost, at);
-    return at;
+    return { ...at, raised };
   }
   const window = new Electron.BrowserWindow({
     ...SIZE,
@@ -103,12 +108,14 @@ export function setDragGhost(label: string | null): Electron.Point | null {
   ghost = window;
   shownLabel = label;
   stopWatchingTaskbar?.();
-  stopWatchingTaskbar = watchTaskbarDuringDrag();
+  stopWatchingTaskbar = watchTaskbarDuringDrag(() => {
+    raised = true;
+  });
   window.webContents.once("did-finish-load", () => {
     if (ghost !== window || window.isDestroyed()) return;
     if (lastPoint !== null) place(window, lastPoint);
     window.showInactive();
   });
   void window.loadURL(ghostUrl(label));
-  return at;
+  return { ...at, raised };
 }

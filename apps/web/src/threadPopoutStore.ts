@@ -143,11 +143,35 @@ export function useWorkingThreadPopout(): ThreadPopout | undefined {
   );
 }
 
+// The window the user goes to comes to the front, so the order of focus is the order the app's
+// windows lie in. During a drag the desktop host can bring the pop-outs to the front without
+// focus; they then lie in front of the main window until the user goes to a window again.
+const focusedAt = new WeakMap<Window, number>();
+let focusCount = 0;
+let popoutsRaisedByHost = false;
+function noteFocus(view: Window): void {
+  focusCount += 1;
+  focusedAt.set(view, focusCount);
+  popoutsRaisedByHost = false;
+}
+
+export function notePopoutsRaisedByHost(): void {
+  popoutsRaisedByHost = true;
+}
+
+/** True when `view` is known to lie behind `other` where the two overlap. */
+export function liesBehind(view: Window, other: Window): boolean {
+  return !popoutsRaisedByHost && (focusedAt.get(view) ?? 0) < (focusedAt.get(other) ?? 0);
+}
+
 let watchingMainWindowFocus = false;
 function watchMainWindowFocus(): void {
   if (watchingMainWindowFocus) return;
   watchingMainWindowFocus = true;
-  window.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: null }));
+  window.addEventListener("focus", () => {
+    noteFocus(window);
+    useThreadPopoutStore.setState({ workingKey: null });
+  });
 }
 
 export function isThreadPoppedOut(threadRef: ScopedThreadRef): boolean {
@@ -364,6 +388,9 @@ export async function openThreadPopout(
     const position = at ? `,left=${Math.round(at.screenX)},top=${Math.round(at.screenY)}` : "";
     const child = window.open("about:blank", name, `popup${position}`);
     if (child === null) return false;
+    // A new window opens in front. Noted now: the user can go elsewhere while the chat loads.
+    watchMainWindowFocus();
+    noteFocus(child);
     makeNodesWithThisDocument(child.document);
     trackPenPresses(child.document);
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
@@ -400,10 +427,10 @@ export async function openThreadPopout(
     };
     // The user closing the window returns its threads to the main window.
     child.addEventListener("pagehide", () => closePopoutWindow(name));
-    watchMainWindowFocus();
-    child.addEventListener("focus", () =>
-      useThreadPopoutStore.setState({ workingKey: activePopoutKey(name) }),
-    );
+    child.addEventListener("focus", () => {
+      noteFocus(child);
+      useThreadPopoutStore.setState({ workingKey: activePopoutKey(name) });
+    });
     // A new window opens in front, but the user can leave it while the chat loads.
     useThreadPopoutStore.setState((state) => ({
       popouts: [...state.popouts, popout],
@@ -478,13 +505,13 @@ export function closeThreadPopout(threadRef: ScopedThreadRef): void {
   useThreadPopoutStore.setState((state) => {
     const { [scopedThreadKey(threadRef)]: _citation, ...citations } = state.citations;
     const layout = state.layouts[popout.name];
+    const next = layout && removePane(layout, popout.key);
     return {
       popouts: state.popouts.filter((entry) => entry !== popout),
       citations,
-      workingKey: state.workingKey === popout.key ? null : state.workingKey,
-      layouts: layout
-        ? { ...state.layouts, [popout.name]: removePane(layout, popout.key) }
-        : state.layouts,
+      // The user is still in this window, so its dialogs and toasts stay with its active pane.
+      workingKey: state.workingKey === popout.key ? (next?.activePaneId ?? null) : state.workingKey,
+      layouts: next ? { ...state.layouts, [popout.name]: next } : state.layouts,
     };
   });
 }

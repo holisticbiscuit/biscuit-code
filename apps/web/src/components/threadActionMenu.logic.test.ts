@@ -99,6 +99,14 @@ describe("buildSidebarThreadMenuItems", () => {
       buildSidebarThreadMenuItems({ ...sidebarState, canOpenSplit }).map((item) => item.id);
     expect(ids(true)).toContain("open-split");
     expect(ids(false)).not.toContain("open-split");
+    expect(
+      buildSidebarThreadMenuItems({
+        ...sidebarState,
+        canOpenSplit: true,
+        canPopout: true,
+        isPoppedOut: true,
+      }).map((item) => item.id),
+    ).not.toContain("open-split");
   });
 
   it("keeps guest sharing, copying and triage open to read-only clients", () => {

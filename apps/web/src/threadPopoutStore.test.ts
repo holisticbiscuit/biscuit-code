@@ -75,6 +75,16 @@ describe("pop-out windows with several threads", () => {
     expect(useThreadPopoutStore.getState().layouts).toEqual({});
   });
 
+  it("a window stays the one the user works in when its working pane closes", () => {
+    seedWindow("w");
+    addThreadToPopoutWindow("w", ref("b"));
+    const [a, b] = popoutsInWindow("w");
+    useThreadPopoutStore.setState({ workingKey: b!.key });
+
+    closeThreadPopout(ref("b"));
+    expect(useThreadPopoutStore.getState().workingKey).toBe(a!.key);
+  });
+
   it("refuses a window that is gone", () => {
     expect(addThreadToPopoutWindow("missing", ref("b"))).toBe(false);
   });

@@ -84,8 +84,11 @@ export function insertPane(
   );
   const column = layout.columns[columnIndex]!;
   if (at.side === "left" || at.side === "right") {
+    // A pop-out pane keeps its id when it moves, and the column it left can still have this one.
+    let id = `${newId}:column`;
+    while (layout.columns.some((existing) => existing.id === id)) id += ":column";
     const added: SplitColumn = {
-      id: `${newId}:column`,
+      id,
       size: 1,
       panes: [{ id: newId, target, size: 1 }],
     };

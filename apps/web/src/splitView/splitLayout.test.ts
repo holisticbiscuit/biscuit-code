@@ -14,6 +14,7 @@ import {
   paneCount,
   removePane,
   resizeColumns,
+  resizeRows,
   type SplitLayout,
   splitSingle,
   swapActivePane,
@@ -84,6 +85,31 @@ describe("splitLayout", () => {
     const layout = insertPane(three, { paneId: "pb", side: "right" }, thread("d"), "pd")!;
     expect(layout.columns.map((column) => column.panes[0]!.id)).toEqual(["pa", "pb", "pd", "pc"]);
     expect(sum(sizes(layout.columns))).toBeCloseTo(1);
+  });
+
+  it("a pane moved to a column of its own, under its reused id, gets a column id no other has", () => {
+    // A pop-out window: its panes' ids are thread keys, and a moved pane keeps its id.
+    const popped: SplitLayout = {
+      columns: [
+        { id: "env:A:column", size: 1, panes: [{ id: "env:A", target: thread("a"), size: 1 }] },
+      ],
+      activePaneId: "env:A",
+    };
+    const stacked = insertPane(popped, { paneId: "env:A", side: "bottom" }, thread("b"), "env:B")!;
+    const moved = insertPane(
+      removePane(stacked, "env:A"),
+      { paneId: "env:B", side: "right" },
+      thread("a"),
+      "env:A",
+    )!;
+    const layout = insertPane(moved, { paneId: "env:A", side: "bottom" }, thread("c"), "env:C")!;
+    expect(layout.columns.map((column) => column.panes.map((pane) => pane.id))).toEqual([
+      ["env:B"],
+      ["env:A", "env:C"],
+    ]);
+    expect(new Set(layout.columns.map((column) => column.id)).size).toBe(2);
+    const resized = resizeRows(layout, layout.columns[1]!.id, 0, 0.1, 0.1);
+    expect(sizes(resized.columns[1]!.panes)[0]).toBeCloseTo(0.6);
   });
 
   it("insertPane refuses a 6th column", () => {

@@ -107,9 +107,9 @@ let taskbarButtonReader: ReturnType<typeof bindTaskbarButtonReader> | null = nul
 /**
  * While a drag is outside the window it started in, opens the app's windows once the pointer
  * stays on the app's taskbar button. The drag is a captured pointer rather than a Windows drag, so the taskbar
- * does not do this itself. Returns the stop.
+ * does not do this itself. `onRaise` hears of it, since no window gets focus. Returns the stop.
  */
-export function watchTaskbarDuringDrag(): () => void {
+export function watchTaskbarDuringDrag(onRaise: () => void = () => {}): () => void {
   if (popouts.size === 0) return () => {};
   let readButtonName: (() => string | null) | null = null;
   taskbarButtonReader ??= bindTaskbarButtonReader();
@@ -130,6 +130,7 @@ export function watchTaskbarDuringDrag(): () => void {
       if (window.isMinimized()) window.showInactive();
       window.moveTop();
     }
+    onRaise();
   }, POLL_MS);
   return () => clearInterval(timer);
 }

@@ -6,6 +6,8 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import type { DraftId } from "../composerDraftStore";
 import {
   isThreadPoppedOut,
+  liesBehind,
+  notePopoutsRaisedByHost,
   type ScreenPoint,
   threadPopoutsSupported,
   useThreadPopoutStore,
@@ -155,6 +157,7 @@ function syncDragGhost(label: string | null, from?: { view: Window; point: Point
   void window.desktopBridge?.setDragGhost?.({ label }).then(
     (cursor) => {
       if (cursor && from) hostCursor = { ...from, screenX: cursor.x, screenY: cursor.y };
+      if (cursor?.raised) notePopoutsRaisedByHost();
     },
     () => undefined,
   );
@@ -199,13 +202,26 @@ export function popoutDropZoneAt(at: ScreenPoint, item: SplitDragItem): PopoutDr
   return popoutZoneAt(at) ?? null;
 }
 
-/** Undefined when no pop-out window is there; null when one is, but takes no pane at that spot. */
-function popoutZoneAt(at: ScreenPoint, except?: Window): PopoutDropZone | null | undefined {
+/**
+ * Undefined when no pop-out window is there; null when one is, but takes no pane at that spot.
+ * Where windows overlap, the one in front takes the point: `covering` is another window the
+ * point is in, and a pop-out behind it is not there.
+ */
+function popoutZoneAt(
+  at: ScreenPoint,
+  except?: Window,
+  covering?: Window,
+): PopoutDropZone | null | undefined {
   const { popouts, layouts } = useThreadPopoutStore.getState();
-  for (const name of new Set(popouts.map((popout) => popout.name))) {
-    const view = popouts.find((popout) => popout.name === name)?.window;
-    const layout = layouts[name];
-    if (!view || view === except || view.closed || !layout) continue;
+  const windows = [...new Set(popouts.map((popout) => popout.name))]
+    .flatMap((name) => {
+      const view = popouts.find((popout) => popout.name === name)?.window;
+      const layout = layouts[name];
+      return view && view !== except && !view.closed && layout ? [{ name, view, layout }] : [];
+    })
+    .toSorted((a, b) => Number(liesBehind(a.view, b.view)) - Number(liesBehind(b.view, a.view)));
+  for (const { name, view, layout } of windows) {
+    if (covering && liesBehind(view, covering)) continue;
     const point = pointInWindow(view, at);
     if (!point) continue;
     const zone = popoutPaneZone(view, point);
@@ -232,12 +248,12 @@ export function movePaneOutOfPopout(
   label: string,
 ): PaneMove | null {
   syncDragGhost(label, from);
-  const popoutZone = popoutZoneAt(at, from.view);
+  const point = pointInWindow(window, at);
+  const popoutZone = popoutZoneAt(at, from.view, point ? window : undefined);
   if (popoutZone !== undefined) {
     previewStore.set(popoutZone && { ...popoutZone, windowName: popoutZone.name });
     return popoutZone ? { to: "popout", zone: popoutZone } : { to: "none" };
   }
-  const point = pointInWindow(window, at);
   const zone = point && resolveZone(point, { kind: "thread", threadRef });
   previewStore.set(zone && preview(zone));
   if (zone) return { to: "main", at: zone.at };

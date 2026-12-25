@@ -690,3 +690,111 @@ it("a session drags from one pop-out window to another, and out to its own", asy
   await vi.waitFor(() => expect(windowsOf()).toEqual([["thread-d", "thread-b"], ["thread-c"]]));
   expect(router.history.location.pathname).toBe(pathOf("thread-a"));
 });
+
+it("a pane dropped where two windows overlap goes to the one in front", async () => {
+  const { app, router } = await openSplit({
+    threads: threads(),
+    layout: EMPTY_LAYOUT,
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  await openPopouts(["thread-b"], ["thread-c"], ["thread-d"]);
+  const hidden = popoutOf("thread-d")!;
+  // This window lies exactly where the main window is.
+  for (const side of ["screenX", "screenY", "outerWidth", "outerHeight"] as const)
+    Object.defineProperty(hidden.window, side, { value: window[side] });
+  for (const side of ["innerWidth", "innerHeight"] as const)
+    Object.defineProperty(hidden.window, side, { value: window[side] });
+  const composer = document.querySelector<HTMLElement>("[data-thread-context-drop]")!;
+  composer.scrollIntoView({ block: "center" });
+  const rect = composer.getBoundingClientRect();
+  const spot = { view: window, x: rect.left + rect.width / 2, y: rect.top + 5 };
+
+  // The user went to it last, so it covers the main window and takes the pane.
+  window.dispatchEvent(new Event("focus"));
+  hidden.window.dispatchEvent(new Event("focus"));
+  await dragPane("thread-c", spot);
+  await vi.waitFor(() => expect(windowsOf()).toEqual([["thread-b"], ["thread-d", "thread-c"]]));
+
+  // The user went back to the main window, which now covers it.
+  window.dispatchEvent(new Event("focus"));
+  await dragPane("thread-b", spot);
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(pathOf("thread-b")));
+  expect(windowsOf()).toEqual([["thread-d", "thread-c"]]);
+});
+
+it("a key pressed in a pop-out window reaches only the pane the user works in", async () => {
+  const { app } = await openSplit({
+    threads: threads(),
+    layout: EMPTY_LAYOUT,
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  // thread-b mounts first; thread-c, added beside it, is the pane the user works in.
+  await openPopouts(["thread-b", "thread-c"]);
+  const view = popoutOf("thread-b")!.window.document;
+  const editorOf = (threadId: string) =>
+    view.querySelector(
+      `[data-popout-pane="${popoutOf(threadId)!.key}"] [data-testid="composer-editor"]`,
+    );
+  await vi.waitFor(() => {
+    expect(editorOf("thread-b")).not.toBeNull();
+    expect(editorOf("thread-c")).not.toBeNull();
+  });
+
+  // A key pressed in a pop-out is an event of its window.
+  view.body.dispatchEvent(
+    new view.defaultView!.KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true }),
+  );
+
+  await vi.waitFor(() =>
+    expect([editorOf("thread-b")?.textContent, editorOf("thread-c")?.textContent]).toEqual([
+      "",
+      "x",
+    ]),
+  );
+});
+
+it("a sidebar click on a thread that has its own window leaves the split as it is", async () => {
+  const { app, router } = await openSplit({
+    threads: threads(),
+    layout: twoPaneLayout(0),
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  await openPopouts(["thread-c"]);
+  await vi.waitFor(() => expect(editorIn("pane-1")).not.toBeNull());
+  const row = [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")].find((candidate) =>
+    candidate.getAttribute("data-sidebar-row")?.endsWith("thread-c"),
+  );
+  const entries = router.history.length;
+
+  row!.click();
+
+  // The click goes to the thread; the split then puts the route back on its active pane.
+  await vi.waitFor(() => expect(router.history.length).toBe(entries + 1));
+  await vi.waitFor(() => expect(router.history.location.pathname).not.toBe(pathOf("thread-c")));
+  expect(router.history.location.pathname).toBe(pathOf("thread-a"));
+  expect(useSplitViewStore.getState().layout).toEqual(twoPaneLayout(0));
+  expect(windowsOf()).toEqual([["thread-c"]]);
+});
+
+it("a draft that has its own window gets no second composer in the main window", async () => {
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
+  const popped = seedDraft("draft-popped", "render", false);
+  const { app, router } = await openSplit({
+    threads: twoThreads(),
+    layout: EMPTY_LAYOUT,
+    route: pathOf("thread-a"),
+  });
+  await using _app = app;
+  await openThreadPopout(popped.threadRef, () => import("~/components/threadPopoutChat"));
+  await vi.waitFor(() => expect(editorIn("root")).not.toBeNull());
+
+  await router.navigate({ to: "/draft/$draftId", params: { draftId: popped.draftId } });
+
+  await vi.waitFor(() =>
+    expect(paneElement("root")?.textContent).toContain("This thread is in its own window"),
+  );
+  expect(editorIn("root")).toBeNull();
+});
