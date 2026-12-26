@@ -110,6 +110,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as RpcServer from "effect/rpc/RpcServer";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import {
   applyShellStreamEvents,
   mergeShellSnapshotProjects,
@@ -1594,6 +1595,31 @@ it.effect("passes context categories through only to subscriptions that opted in
     assert.deepEqual(usage(opted![0])?.categories, categories);
     assert.isUndefined(usage(plain![0])?.categories);
     assert.equal(usage(plain![0])?.usedTokens, 1);
+  }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
+it.effect("a thread subscription that reads a corrupt database reports the recovery advice", () =>
+  Effect.gen(function* () {
+    const cause = Object.assign(new Error("database disk image is malformed"), {
+      code: "ERR_SQLITE_ERROR",
+      errcode: 11,
+    });
+    const error = yield* subscribeOrchestrationV2Thread({
+      threadId: ThreadId.make("thread-corrupt"),
+    }).pipe(
+      provideServiceOverride(ThreadManagement.ThreadManagementService, {
+        ensureLegacyTranscript: () => Effect.void,
+        getThreadSnapshot: (threadId) =>
+          Effect.fail(
+            new Orchestrator.OrchestratorProjectionError({
+              threadId,
+              cause: new SqlError.SqlError({ reason: SqlError.classifySqliteError(cause) }),
+            }),
+          ),
+      }),
+      Effect.flip,
+    );
+    assert.include(error.message, "SQLITE_CORRUPT");
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
